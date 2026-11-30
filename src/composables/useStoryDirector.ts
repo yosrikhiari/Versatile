@@ -1869,7 +1869,11 @@ The JSON must have a "chapters" array. Each chapter object must contain a "scene
             idleTimeout: PLAN_IDLE_TIMEOUT_MS,
             firstTokenTimeout: PLAN_FIRST_TOKEN_TIMEOUT_MS,
             sessionBudget: _sessionBudget,
-            signal
+            signal,
+            ledger: {
+              projectId: useProjectStore().currentProjectId ?? null,
+              step: 'plan-story-structure'
+            }
           }
         )
 
@@ -1886,7 +1890,11 @@ The JSON must have a "chapters" array. Each chapter object must contain a "scene
             idleTimeout: PLAN_IDLE_TIMEOUT_MS,
             firstTokenTimeout: PLAN_FIRST_TOKEN_TIMEOUT_MS,
             sessionBudget: _sessionBudget,
-            signal
+            signal,
+            ledger: {
+              projectId: useProjectStore().currentProjectId ?? null,
+              step: 'plan-story-structure-retry'
+            }
           })
           parsed = sanitizeJson(retryResponse) || repairTruncatedJson(retryResponse)
         }

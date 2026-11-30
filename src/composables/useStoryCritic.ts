@@ -408,7 +408,8 @@ export function useStoryCritic() {
     storyBible,
     chapterLog,
     existingEntitiesJson,
-    focusInstructions
+    focusInstructions,
+    ledger
   }: {
     draft: any
     sceneBrief: any
@@ -417,8 +418,17 @@ export function useStoryCritic() {
     // Callers that have no entity/focus context omit these (e.g. evalGates).
     existingEntitiesJson?: any
     focusInstructions?: any
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) {
     isEvaluating.value = true
+    const ledgerOpts = ledger ? { ledger } : {}
 
     try {
       // Quick local check for excessive repetition before calling the critic.
@@ -534,6 +544,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
           // The Critic role: a different model from the Writer when the placement
           // table says so (the judge should not be the author), on its own lane.
           role: 'critic',
+          ...ledgerOpts,
           temperature: 0.3,
           maxTokens: 1000,
           schema: criticSchema,

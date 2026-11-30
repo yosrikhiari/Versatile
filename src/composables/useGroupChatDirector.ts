@@ -161,7 +161,8 @@ export async function pickSpeakers(args: PickSpeakersArgs): Promise<DirectorPick
         schemaName: 'director_pick',
         maxTokens: 256,
         temperature: 0.3,
-        sessionBudget: args.sessionBudget ?? null
+        sessionBudget: args.sessionBudget ?? null,
+        ledger: { step: 'group-chat-director' }
       }
     )) as { speakers?: unknown; surprise?: unknown }
     const speakers = resolveSpeakers(data?.speakers, profiles, lastSpeakerId)

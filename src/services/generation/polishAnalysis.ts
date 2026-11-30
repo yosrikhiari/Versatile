@@ -20,7 +20,8 @@ No preamble. No markdown. No explanation outside the JSON.`
 
 export async function analyzePolish(
   paragraphText: string,
-  activeLenses: Record<string, boolean> = {}
+  activeLenses: Record<string, boolean> = {},
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<PolishResult> {
   const lensDefinitions: Record<string, string> = {
     weak_verb: 'weak verb constructions or weak verb choices ("was walking" instead of "paced")',
@@ -61,7 +62,8 @@ If no issues are found, return: { "issues": [], "overallNote": "..." }`
 
   try {
     const response = await aiGenerate(userPrompt, POLISH_SYSTEM_PROMPT, {
-      feature: FEATURES.POLISH
+      feature: FEATURES.POLISH,
+      ...(ledger ? { ledger } : {})
     })
     const parsed = sanitizeJsonResponse<PolishResult>(response)
     if (!parsed) {

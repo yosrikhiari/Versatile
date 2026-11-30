@@ -583,7 +583,8 @@ TASK:
           // Match bible stage's 7-min idle timeout (STAGE_IDLE_TIMEOUT_MS.bible = 420_000).
           // Provider's first-token timeout must exceed stage timeout to avoid premature kill.
           firstTokenTimeout: 480_000,
-          idleTimeout: 420_000
+          idleTimeout: 420_000,
+          ledger: { step: 'entity-bootstrapper' }
         }
       )
 
@@ -880,6 +881,7 @@ TASK: Return AT MOST ${need.characters} new character(s), ${need.locations} new 
       // Provider's first-token timeout must exceed stage timeout to avoid premature kill.
       firstTokenTimeout: 540_000,
       idleTimeout: 480_000,
+      ledger: { step: 'entity-bootstrapper-expand' },
       maxTokens:
         need.characters * TOKENS_PER_NEW_CHARACTER +
         need.locations * TOKENS_PER_NEW_LOCATION +

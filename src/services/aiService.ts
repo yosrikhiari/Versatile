@@ -24,6 +24,7 @@ import * as geminiProvider from './providers/gemini'
 import * as groqProvider from './providers/groq'
 import * as cloudflareProvider from './providers/cloudflare'
 import { useCostTrackingStore } from '../stores/costTrackingStore'
+import { appendGenerationCall } from './db-generation-ledger'
 import { computeCost } from '../config/modelPricing'
 import { providerBudget, SessionBudget, SessionBudgetExceededError } from './aiProviderBudget'
 import { latencyBudget } from './latencyBudget'
@@ -132,6 +133,15 @@ export interface AiGenerateOptions {
    * equivalent at runtime; only the declared type disagreed.
    */
   sessionBudget?: SessionBudget | null
+  /** Optional ledger context for authoritative generation call logging (P1/W4). */
+  ledger?: {
+    projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
 }
 
 interface ProviderOptions {
@@ -746,7 +756,27 @@ export async function aiGenerate(
     systemPrompt,
     prompt
   )
-  if (cacheHit) return cacheHit
+  if (cacheHit) {
+    void appendGenerationCall({
+      projectId: options.ledger?.projectId ?? null,
+      runId: options.ledger?.runId ?? null,
+      checkpointId: options.ledger?.checkpointId ?? null,
+      chapterId: options.ledger?.chapterId ?? null,
+      sceneId: options.ledger?.sceneId ?? null,
+      step: options.ledger?.step ?? null,
+      provider,
+      model,
+      feature: feature ?? null,
+      phase: options.phase ?? null,
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'known',
+      cacheHit: true,
+      status: 'succeeded',
+      timestamp: Date.now()
+    }).catch(() => {})
+    return cacheHit
+  }
 
   // Input guardrails and the circuit breaker gate every provider call. Under
   // the default `detective` enforcement these only report — see `aiGuardrails`.
@@ -849,16 +879,30 @@ export async function aiGenerate(
             const cost = computeCost(modelName, usage)
             // Flattened: the store's token totals read promptTokens/completionTokens
             // off the entry directly, so a nested `usage` object summed to nothing.
-            useCostTrackingStore().logCost({
-              model: modelName,
-              provider: providerName,
-              feature,
-              phase: options.phase,
-              promptTokens: usage.promptTokens,
-              completionTokens: usage.completionTokens,
-              totalTokens: usage.totalTokens,
-              cost
-            })
+            useCostTrackingStore().logCost(
+              {
+                model: modelName,
+                provider: providerName,
+                feature,
+                phase: options.phase,
+                promptTokens: usage.promptTokens,
+                completionTokens: usage.completionTokens,
+                totalTokens: usage.totalTokens,
+                cost
+              },
+              {
+                projectId: options.ledger?.projectId ?? null,
+                runId: options.ledger?.runId ?? null,
+                checkpointId: options.ledger?.checkpointId ?? null,
+                chapterId: options.ledger?.chapterId ?? null,
+                sceneId: options.ledger?.sceneId ?? null,
+                step: options.ledger?.step ?? null,
+                cacheHit: false,
+                cacheState: 'known',
+                status: 'succeeded',
+                durationMs
+              }
+            )
             providerBudget.record(providerName, usage.promptTokens + usage.completionTokens, cost)
             if (options.sessionBudget) {
               options.sessionBudget.record(
@@ -867,14 +911,54 @@ export async function aiGenerate(
                 cost
               )
             }
+          } else {
+            void appendGenerationCall({
+              projectId: options.ledger?.projectId ?? null,
+              runId: options.ledger?.runId ?? null,
+              checkpointId: options.ledger?.checkpointId ?? null,
+              chapterId: options.ledger?.chapterId ?? null,
+              sceneId: options.ledger?.sceneId ?? null,
+              step: options.ledger?.step ?? null,
+              provider: providerName,
+              model: modelName,
+              feature: feature ?? null,
+              phase: options.phase ?? null,
+              tokensState: 'unknown',
+              costState: 'unknown',
+              cacheState: 'known',
+              cacheHit: false,
+              status: 'succeeded',
+              durationMs,
+              timestamp: Date.now()
+            }).catch(() => {})
           }
           aiResponseCache!
             .store(providerName, modelName, opts.temperature, feature, systemPrompt, prompt, text)
             .catch(() => {})
           return text
         } catch (error) {
-          failLangfuseGen(trace, error, performance.now() - start)
+          const durationMs = performance.now() - start
+          failLangfuseGen(trace, error, durationMs)
           recordProviderFailure(providerName, error)
+          void appendGenerationCall({
+            projectId: options.ledger?.projectId ?? null,
+            runId: options.ledger?.runId ?? null,
+            checkpointId: options.ledger?.checkpointId ?? null,
+            chapterId: options.ledger?.chapterId ?? null,
+            sceneId: options.ledger?.sceneId ?? null,
+            step: options.ledger?.step ?? null,
+            provider: providerName,
+            model: modelName,
+            feature: feature ?? null,
+            phase: options.phase ?? null,
+            tokensState: 'unknown',
+            costState: 'unknown',
+            cacheState: 'unknown',
+            status: 'failed',
+            durationMs,
+            error: error instanceof Error ? error.message : String(error),
+            timestamp: Date.now()
+          }).catch(() => {})
           throw error
         }
       }
@@ -1006,10 +1090,47 @@ export async function aiStream(
     if (options.sessionBudget) {
       options.sessionBudget.record(provider, 0, 0)
     }
+    void appendGenerationCall({
+      projectId: options.ledger?.projectId ?? null,
+      runId: options.ledger?.runId ?? null,
+      checkpointId: options.ledger?.checkpointId ?? null,
+      chapterId: options.ledger?.chapterId ?? null,
+      sceneId: options.ledger?.sceneId ?? null,
+      step: options.ledger?.step ?? null,
+      provider,
+      model,
+      feature: feature ?? null,
+      phase: options.phase ?? null,
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      status: 'succeeded',
+      durationMs: performance.now() - start,
+      timestamp: Date.now()
+    }).catch(() => {})
     endStreamTrace(text)
     return text
   } catch (error) {
     recordProviderFailure(provider, error)
+    void appendGenerationCall({
+      projectId: options.ledger?.projectId ?? null,
+      runId: options.ledger?.runId ?? null,
+      checkpointId: options.ledger?.checkpointId ?? null,
+      chapterId: options.ledger?.chapterId ?? null,
+      sceneId: options.ledger?.sceneId ?? null,
+      step: options.ledger?.step ?? null,
+      provider,
+      model,
+      feature: feature ?? null,
+      phase: options.phase ?? null,
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      status: 'failed',
+      durationMs: performance.now() - start,
+      error: error instanceof Error ? error.message : String(error),
+      timestamp: Date.now()
+    }).catch(() => {})
     if (emittedAny) throw error
     trackError(error, {
       source: 'ai',
@@ -1050,6 +1171,24 @@ export async function aiStream(
     if (options.sessionBudget) {
       options.sessionBudget.record(provider, 0, 0)
     }
+    void appendGenerationCall({
+      projectId: options.ledger?.projectId ?? null,
+      runId: options.ledger?.runId ?? null,
+      checkpointId: options.ledger?.checkpointId ?? null,
+      chapterId: options.ledger?.chapterId ?? null,
+      sceneId: options.ledger?.sceneId ?? null,
+      step: options.ledger?.step ?? null,
+      provider,
+      model,
+      feature: feature ?? null,
+      phase: options.phase ?? null,
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      status: 'succeeded',
+      durationMs: performance.now() - start,
+      timestamp: Date.now()
+    }).catch(() => {})
     endStreamTrace(fbResult)
     return fbResult
   }
@@ -1077,7 +1216,27 @@ export async function aiGenerateStructured(
     systemPrompt,
     prompt
   )
-  if (cacheHit) return cacheHit
+  if (cacheHit) {
+    void appendGenerationCall({
+      projectId: options.ledger?.projectId ?? null,
+      runId: options.ledger?.runId ?? null,
+      checkpointId: options.ledger?.checkpointId ?? null,
+      chapterId: options.ledger?.chapterId ?? null,
+      sceneId: options.ledger?.sceneId ?? null,
+      step: options.ledger?.step ?? null,
+      provider,
+      model,
+      feature: feature ?? null,
+      phase: options.phase ?? null,
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'known',
+      cacheHit: true,
+      status: 'succeeded',
+      timestamp: Date.now()
+    }).catch(() => {})
+    return cacheHit
+  }
 
   guardPrompt({
     prompt,
@@ -1153,16 +1312,30 @@ export async function aiGenerateStructured(
         if (usage) {
           recordObservedUsage(model, budget.inputTokens, usage.promptTokens)
           const cost = computeCost(model, usage)
-          useCostTrackingStore().logCost({
-            model,
-            provider,
-            feature,
-            phase: options.phase,
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            totalTokens: usage.totalTokens,
-            cost
-          })
+          useCostTrackingStore().logCost(
+            {
+              model,
+              provider,
+              feature,
+              phase: options.phase,
+              promptTokens: usage.promptTokens,
+              completionTokens: usage.completionTokens,
+              totalTokens: usage.totalTokens,
+              cost
+            },
+            {
+              projectId: options.ledger?.projectId ?? null,
+              runId: options.ledger?.runId ?? null,
+              checkpointId: options.ledger?.checkpointId ?? null,
+              chapterId: options.ledger?.chapterId ?? null,
+              sceneId: options.ledger?.sceneId ?? null,
+              step: options.ledger?.step ?? null,
+              cacheHit: false,
+              cacheState: 'known',
+              status: 'succeeded',
+              durationMs
+            }
+          )
           providerBudget.record(provider, usage.promptTokens + usage.completionTokens, cost)
           if (options.sessionBudget) {
             options.sessionBudget.record(
@@ -1171,6 +1344,26 @@ export async function aiGenerateStructured(
               cost
             )
           }
+        } else {
+          void appendGenerationCall({
+            projectId: options.ledger?.projectId ?? null,
+            runId: options.ledger?.runId ?? null,
+            checkpointId: options.ledger?.checkpointId ?? null,
+            chapterId: options.ledger?.chapterId ?? null,
+            sceneId: options.ledger?.sceneId ?? null,
+            step: options.ledger?.step ?? null,
+            provider,
+            model,
+            feature: feature ?? null,
+            phase: options.phase ?? null,
+            tokensState: 'unknown',
+            costState: 'unknown',
+            cacheState: 'known',
+            cacheHit: false,
+            status: 'succeeded',
+            durationMs,
+            timestamp: Date.now()
+          }).catch(() => {})
         }
         // The provider claimed structured output — verify it actually matches
         // the schema before it reaches the store.

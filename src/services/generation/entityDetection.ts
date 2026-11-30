@@ -2,7 +2,10 @@ import { aiGenerate } from '../../composables/useAiService'
 import { FEATURES } from '../../config/ai'
 import { sanitizeJsonResponse } from '../ai/aiHelpers'
 
-export async function detectEntities(manuscriptText: any) {
+export async function detectEntities(
+  manuscriptText: any,
+  ledger?: { projectId?: string | number | null; step?: string | null }
+) {
   const DETECT_SYSTEM_PROMPT = `You are a fiction analysis assistant. Analyze the given manuscript text and extract:
 - Characters: people mentioned (with inferred role and goal if detectable)
 - Locations: places mentioned (with brief description if detectable)
@@ -29,7 +32,8 @@ Be concise and only extract what is clearly present in the text.`
 
   try {
     const response = await aiGenerate(userPrompt, DETECT_SYSTEM_PROMPT, {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
     const parsed = sanitizeJsonResponse(response)
     if (!parsed) {

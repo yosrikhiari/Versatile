@@ -56,6 +56,7 @@ interface ManuscriptContext {
 interface SparkOptions {
   projectCategory?: string
   projectDescription?: string
+  ledger?: { projectId?: string | number | null; step?: string | null }
 }
 
 interface ContentOptions extends SparkOptions {
@@ -67,7 +68,7 @@ export async function generateSparkPrompt(
   characterNames: string[] = [],
   relateToProject = false,
   manuscriptContext: ManuscriptContext | null = null,
-  { projectCategory, projectDescription }: SparkOptions = {}
+  { projectCategory, projectDescription, ledger }: SparkOptions = {}
 ): Promise<string> {
   const typeDescriptions: Record<string, string> = {
     seed: 'story seed — a compelling situation or world detail',
@@ -93,7 +94,10 @@ Make the prompt specific to these characters.`
 Make it vivid and specific. Do not write the scene.`
   }
 
-  return aiGenerate(userPrompt, SPARK_SYSTEM_PROMPT, { feature: FEATURES.SPARK })
+  return aiGenerate(userPrompt, SPARK_SYSTEM_PROMPT, {
+    feature: FEATURES.SPARK,
+    ...(ledger ? { ledger } : {})
+  })
 }
 
 export async function generateOutline(
@@ -102,7 +106,7 @@ export async function generateOutline(
   _characterNames: string[] = [],
   _targetLength: string = 'full',
   manuscriptContext: ManuscriptContext | null = null,
-  { projectCategory, projectDescription }: SparkOptions = {}
+  { projectCategory, projectDescription, ledger }: SparkOptions = {}
 ): Promise<SparkBlueprint> {
   const projectContext = buildContextString(projectCategory, projectDescription)
 
@@ -118,7 +122,8 @@ Tone: ${tone}${projectContext}${contextInstruction}`
 
   try {
     const response = await aiGenerate(userPrompt, BLUEPRINT_SYSTEM_PROMPT, {
-      feature: FEATURES.SPARK
+      feature: FEATURES.SPARK,
+      ...(ledger ? { ledger } : {})
     })
     const parsed = sanitizeJsonResponse<SparkBlueprint>(response)
     if (!parsed) {
@@ -161,7 +166,7 @@ export async function generateContent(
   characterNames: string[] = [],
   targetLength: string = 'short',
   manuscriptContext: ManuscriptContext | null = null,
-  { projectCategory, projectDescription, profileContextString }: ContentOptions = {}
+  { projectCategory, projectDescription, profileContextString, ledger }: ContentOptions = {}
 ): Promise<GeneratedContentResult> {
   const lengthInstructions =
     targetLength === 'short'
@@ -187,7 +192,10 @@ ${characterNames.length > 0 ? 'Characters: ' + characterNames.join(', ') : ''}
 Scene idea: ${idea}${projectContext}${contextInstruction}`
 
   try {
-    const response = await aiGenerate(userPrompt, systemPrompt, { feature: FEATURES.CONTENT })
+    const response = await aiGenerate(userPrompt, systemPrompt, {
+      feature: FEATURES.CONTENT,
+      ...(ledger ? { ledger } : {})
+    })
     return { text: response, error: null }
   } catch (error: any) {
     const isApiError = error.message?.includes('Ollama error') || error.message?.includes('Model')
@@ -206,7 +214,7 @@ export async function generateContentStreaming(
   targetLength: string = 'short',
   onProgress: ((text: string) => void) | null = null,
   manuscriptContext: ManuscriptContext | null = null,
-  { projectCategory, projectDescription, profileContextString }: ContentOptions = {}
+  { projectCategory, projectDescription, profileContextString, ledger }: ContentOptions = {}
 ): Promise<GeneratedContentResult> {
   const lengthInstructions =
     targetLength === 'short'
@@ -233,7 +241,8 @@ Scene idea: ${idea}${projectContext}${contextInstruction}`
 
   try {
     const response = await aiStream(userPrompt, systemPrompt, onProgress, {
-      feature: FEATURES.CONTENT
+      feature: FEATURES.CONTENT,
+      ...(ledger ? { ledger } : {})
     })
     return { text: response, error: null }
   } catch (error: any) {

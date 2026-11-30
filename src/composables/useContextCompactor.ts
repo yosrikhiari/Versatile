@@ -119,7 +119,7 @@ export function useContextCompactor(options: { model?: string; budgetRatio?: num
       const summary = await aiGenerate(
         `Summarize these exchanges between a writer and an AI assistant:\n\n${middleText}`,
         COMPACT_SYSTEM_PROMPT,
-        { feature: FEATURES.COMPACTION }
+        { feature: FEATURES.COMPACTION, ledger: { step: 'context-compaction' } }
       )
 
       const compressed = [

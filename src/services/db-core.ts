@@ -29,6 +29,7 @@ export interface VersatileTables {
   evalPreferences: VersatileTable
   evalResults: VersatileTable
   genRuns: VersatileTable
+  generationCallLedger: VersatileTable
   graphCheckpoints: VersatileTable
   agentDecisions: VersatileTable
   generatedStories: VersatileTable

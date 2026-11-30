@@ -97,6 +97,14 @@ export interface GraphSceneGate {
     attemptFocusInstructions: string | undefined
     attempt: number
     maxAttempts: number
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) => Promise<({ ok: true } & DraftedScene) | { ok: false; rejected: true; error: unknown }>
   critiqueAttempt: (args: {
     proseText: string
@@ -109,6 +117,14 @@ export interface GraphSceneGate {
     sceneEntitiesJson: string
     attemptFocusInstructions: string | undefined
     baselineWordCount: number
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) => Promise<{
     criticResult: CriticVerdict
     accept: boolean
@@ -432,6 +448,14 @@ export function createGraphStrategy(ctx: ParallelStrategyContext, sceneGate: Gra
         const focus = [record.focusInstructions, task.instructions ?? record.instructions]
           .filter(Boolean)
           .join('\n')
+        const ledger = {
+          projectId,
+          runId,
+          checkpointId: options.threadId ?? runId,
+          chapterId: chapterIdFor(scenePlan.value, record.chapterIndex) as string | number | null,
+          sceneId: scene.id ?? null,
+          step: 'write-scene'
+        }
         const drafted = await sceneGate.draftAttempt({
           scene,
           sceneIndex: record.index,
@@ -455,7 +479,8 @@ export function createGraphStrategy(ctx: ParallelStrategyContext, sceneGate: Gra
           attemptFeedback: record.feedback,
           attemptFocusInstructions: focus || undefined,
           attempt: record.attempts,
-          maxAttempts
+          maxAttempts,
+          ledger
         })
         if (!drafted.ok) {
           stream.abandon()
@@ -540,7 +565,15 @@ export function createGraphStrategy(ctx: ParallelStrategyContext, sceneGate: Gra
           chapterLog: sceneGate.chapterLogBefore(record.index),
           sceneEntitiesJson: sceneGate.sceneEntitiesFor(scene, existingEntitiesJson),
           attemptFocusInstructions: record.focusInstructions ?? undefined,
-          baselineWordCount: record.baselineWordCount
+          baselineWordCount: record.baselineWordCount,
+          ledger: {
+            projectId,
+            runId,
+            checkpointId: options.threadId ?? runId,
+            chapterId: chapterIdFor(scenePlan.value, record.chapterIndex) as string | number | null,
+            sceneId: scene.id ?? null,
+            step: 'critique-scene'
+          }
         }
         let judged = await sceneGate.critiqueAttempt(critiqueArgs)
         let draft: DraftedScene = record.draft

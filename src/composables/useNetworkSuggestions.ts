@@ -684,7 +684,13 @@ export function useNetworkSuggestions() {
 
 Analyze these elements using semantic understanding and suggest meaningful new connections. Consider:\n1. Character-character: Protagonist/antagonist relationships, mentor/student, allies, rivals, family bonds\n2. Character-location: Where characters spend time, where key scenes happen, emotional connections\n3. Character-plotThread: Which characters are involved in which plot threads, motivations\n4. Location-plotThread: Where plot threads unfold, atmosphere fit\n5. Location-location: Connected through character travel or story events\n6. PlotThread-plotThread: Subplots that intersect or influence each other, thematic parallels\n\nFor each connection, consider semantic similarity in goals, themes, atmospheres, and story arcs - not just word matching.\n\nRespond with a JSON array of suggested connections, each with:\n- sourceType: "character" or "location" or "plotThread"\n- sourceId: the numeric id of the source element from the input\n- targetType: "character" or "location" or "plotThread"\n- targetId: the numeric id of the target element\n- relationshipType: "appears_in" | "involved_in" | "located_at" | "connects_to" | "intersects_with" | "features" | "ally" | "enemy" | "family" | "romantic" | "mentor" | "rival"\n- rationale: brief explanation of why this connection makes semantic sense\n- confidence: a number from 0.0 to 1.0 indicating how confident you are\n\nOnly suggest connections between elements that exist. Respond with valid JSON array only, no markdown.`
 
-      const response = await aiGenerate(prompt, systemPrompt, { feature: FEATURES.NETWORK })
+      const response = await aiGenerate(prompt, systemPrompt, {
+        feature: FEATURES.NETWORK,
+        ledger: {
+          projectId: useProjectStore().currentProjectId ?? null,
+          step: 'network-suggestions'
+        }
+      })
 
       let parsedSuggestions = []
       try {
@@ -948,7 +954,13 @@ Rules:
       let rawSuggestions: any[] = []
 
       try {
-        const response = await aiGenerate(userPrompt, systemPrompt, { feature: FEATURES.NETWORK })
+        const response = await aiGenerate(userPrompt, systemPrompt, {
+          feature: FEATURES.NETWORK,
+          ledger: {
+            projectId: useProjectStore().currentProjectId ?? null,
+            step: 'network-suggestions'
+          }
+        })
         const cleaned = response
           .replace(/```json\s*/gi, '')
           .replace(/```/g, '')
@@ -1318,7 +1330,13 @@ You MUST include cross-type connections: character→location (appears_in), char
 Suggest max 10 connections. Each:
 {"sourceType": "character"|"location"|"plotThread", "sourceId": <id>, "targetType": "...", "targetId": <id>, "relationshipType": "ally"|"enemy"|"family"|"romantic"|"mentor"|"rival"|"involved_in"|"located_at"|"connects_to", "rationale": "<one sentence>", "confidence": <0.6-1.0>}`
 
-        const response = await aiGenerate(userPrompt, systemPrompt, { feature: FEATURES.NETWORK })
+        const response = await aiGenerate(userPrompt, systemPrompt, {
+          feature: FEATURES.NETWORK,
+          ledger: {
+            projectId: useProjectStore().currentProjectId ?? null,
+            step: 'network-suggestions'
+          }
+        })
         const cleaned = response
           .replace(/```json\s*/gi, '')
           .replace(/```/g, '')

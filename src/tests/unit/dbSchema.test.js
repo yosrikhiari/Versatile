@@ -33,6 +33,8 @@ const EXPECTED = {
   evalResults:
     '++id | [projectId+evalType], [projectId+sceneId+evalType], [projectId+sceneId], evalType, projectId, sceneId, score, timestamp',
   genRuns: '++id | &projectId, updatedAt',
+  generationCallLedger:
+    '++id | [projectId+runId], [projectId+timestamp], [runId+timestamp], chapterId, checkpointId, feature, model, phase, projectId, provider, runId, sceneId, status, step, timestamp',
   graphCheckpoints: 'threadId | projectId, updatedAt',
   generatedStories: '++id | generatedAt, projectId, qualityScore, title, totalWords',
   // v47: edges carry a validity window in chapter-space, so a relationship that
@@ -124,7 +126,7 @@ describe('resolved Dexie schema', () => {
   })
 
   it('opens at the expected version', () => {
-    expect(verno).toBe(60)
+    expect(verno).toBe(61)
   })
 
   it('has exactly the expected set of tables', () => {

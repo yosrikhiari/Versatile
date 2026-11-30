@@ -563,5 +563,16 @@ export const SCHEMA_VERSIONS = [
     stores: {
       compileEditions: '++id, projectId, createdAt, [projectId+createdAt]'
     }
+  },
+  // v61 (2026-11-29): append-only generation call ledger (local-only).
+  // Authoritative record of AI calls/runs for usage, pause/resume diagnostics,
+  // and provenance. Deliberately NOT in SYNC_ENTITIES until a privacy/sync
+  // contract is designed. Records are append-only by API convention.
+  {
+    version: 61,
+    stores: {
+      generationCallLedger:
+        '++id, projectId, runId, checkpointId, chapterId, sceneId, step, provider, model, feature, phase, status, timestamp, [projectId+timestamp], [projectId+runId], [runId+timestamp]'
+    }
   }
 ]

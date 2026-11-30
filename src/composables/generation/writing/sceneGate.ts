@@ -488,14 +488,22 @@ export function createSceneGate(ctx: SceneGateContext) {
    */
   async function repairInPlace(
     proseText: string,
-    verdict: CriticVerdict | null
+    verdict: CriticVerdict | null,
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   ): Promise<string | null> {
     const plan = planRepair(verdict, CRITIC_VERDICT_CONFIG.minDimensionScore)
     if (!plan) return null
     if (plan.rewrites.length && typeof critic?.repairSentence !== 'function') return null
     const replacements: Array<{ sentence: string; replacement: string }> = []
     for (const r of plan.rewrites) {
-      const replacement = await critic.repairSentence(r.sentence, r.fact)
+      const replacement = await critic.repairSentence(r.sentence, r.fact, ledger)
       if (replacement == null) return null
       replacements.push({ sentence: r.sentence, replacement })
     }
@@ -517,7 +525,7 @@ export function createSceneGate(ctx: SceneGateContext) {
     judged: CritiqueAttemptResult
   } | null> {
     const { verdict, ...critiqueArgs } = args
-    const prose = await repairInPlace(args.proseText, verdict)
+    const prose = await repairInPlace(args.proseText, verdict, args.ledger)
     if (!prose) return null
     const structured = args.structured ? { ...args.structured, prose } : args.structured
     const judged = await critiqueAttempt({ ...critiqueArgs, proseText: prose, structured })
@@ -561,6 +569,14 @@ export function createSceneGate(ctx: SceneGateContext) {
     /** 0-based attempt number and the cap, for the rejection bookkeeping. */
     attempt: number
     maxAttempts: number
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }
 
   type DraftAttemptResult =
@@ -590,7 +606,8 @@ export function createSceneGate(ctx: SceneGateContext) {
       attemptFeedback,
       attemptFocusInstructions,
       attempt,
-      maxAttempts
+      maxAttempts,
+      ledger
     } = args
     throwIfAborted()
     let fullProse = ''
@@ -615,7 +632,8 @@ export function createSceneGate(ctx: SceneGateContext) {
         rejectedPatterns: extraRejected,
         existingEntitiesJson: sceneEntitiesJson,
         pastEvalResults: attemptFeedback || undefined,
-        focusInstructions: attemptFocusInstructions || undefined
+        focusInstructions: attemptFocusInstructions || undefined,
+        ledger
       })
       // The writer is shown how the preceding scenes end, and copies it
       // (§47): 7 of 8 chapters of a live branch opened with or reused a
@@ -693,6 +711,14 @@ export function createSceneGate(ctx: SceneGateContext) {
     attemptFocusInstructions: string | undefined
     /** Word count of the first attempt, the reference for the prose-quality gate. */
     baselineWordCount: number
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }
 
   interface CritiqueAttemptResult {
@@ -722,7 +748,8 @@ export function createSceneGate(ctx: SceneGateContext) {
       chapterLog,
       sceneEntitiesJson,
       attemptFocusInstructions,
-      baselineWordCount
+      baselineWordCount,
+      ledger
     } = args
 
     const criticResult: CriticVerdict = await critic.evaluateScene({
@@ -731,7 +758,8 @@ export function createSceneGate(ctx: SceneGateContext) {
       storyBible,
       chapterLog,
       existingEntitiesJson: sceneEntitiesJson,
-      focusInstructions: attemptFocusInstructions
+      focusInstructions: attemptFocusInstructions,
+      ledger
     })
 
     const dimCov = gateDimensionCoverage(criticResult, workspaceType.value)

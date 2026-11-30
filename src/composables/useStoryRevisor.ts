@@ -97,7 +97,11 @@ The original draft is ${wordCount} words. Your revision MUST be between ${minWor
 
       const response = await aiGenerate(userPrompt, activePrompts.revisor, {
         feature: FEATURES.STORY_GENERATION,
-        temperature: 0.4
+        temperature: 0.4,
+        ledger: {
+          projectId: projectStore.currentProjectId ?? null,
+          step: 'revise-scene'
+        }
       })
 
       let revisedText = response || draft
@@ -109,7 +113,11 @@ The original draft is ${wordCount} words. Your revision MUST be between ${minWor
 ${revisedText}`
         const retryResponse = await aiGenerate(retryPrompt, activePrompts.revisor, {
           feature: FEATURES.STORY_GENERATION,
-          temperature: 0.3
+          temperature: 0.3,
+          ledger: {
+            projectId: projectStore.currentProjectId ?? null,
+            step: 'revise-scene-retry'
+          }
         })
         if (retryResponse) revisedText = retryResponse
       }

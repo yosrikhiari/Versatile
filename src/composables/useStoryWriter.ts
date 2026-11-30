@@ -409,7 +409,13 @@ Write the continuation now as prose. Output ONLY the new text — no headings, n
       complexity,
       sessionBudget,
       // The top-up is the Writer's work too: same placement, same trace role.
-      role: 'writer' as const
+      role: 'writer' as const,
+      ledger: {
+        projectId: useProjectStore().currentProjectId ?? null,
+        chapterId: null,
+        sceneId: null,
+        step: 'write-continuation'
+      }
     }
 
     try {
@@ -678,7 +684,8 @@ export function useStoryWriter() {
     existingEntitiesJson,
     voiceProfile,
     completedScenes,
-    characters
+    characters,
+    ledger
   }: {
     sceneBrief: any
     storyArc: any
@@ -692,6 +699,14 @@ export function useStoryWriter() {
     voiceProfile: any
     completedScenes: any
     characters: any
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) {
     isWriting.value = true
     writeError.value = null
@@ -863,7 +878,15 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
             sessionBudget: _sessionBudget,
             // The Writer role: resolves through the placement table (config/roles.ts)
             // — the prose model on the GPU lane by default.
-            role: 'writer'
+            role: 'writer',
+            ledger: {
+              projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+              runId: ledger?.runId ?? null,
+              checkpointId: ledger?.checkpointId ?? null,
+              chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+              sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+              step: ledger?.step ?? 'write-scene'
+            }
           }
         )
       } else {
@@ -871,7 +894,13 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
           feature: FEATURES.STORY_GENERATION,
           complexity,
           sessionBudget: _sessionBudget,
-          role: 'writer'
+          role: 'writer',
+          ledger: {
+            projectId: useProjectStore().currentProjectId ?? null,
+            chapterId: sceneBrief?.sectionIndex ?? null,
+            sceneId: sceneBrief?.id ?? null,
+            step: 'write-scene'
+          }
         })
       }
 
@@ -904,7 +933,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
     voiceProfile,
     completedScenes,
     characters,
-    signal
+    signal,
+    ledger
   }: {
     sceneBrief: SceneBrief
     storyArc: StoryArc | null | undefined
@@ -927,6 +957,14 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
     completedScenes?: unknown[]
     characters?: unknown[]
     signal?: AbortSignal
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }): Promise<WrittenScene> {
     isWriting.value = true
     writeError.value = null
@@ -1169,7 +1207,15 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
             // reaching the gateway untagged while `writeScene` — the older path
             // nothing calls in a run — carried the role. A trace with the role
             // on it is what made the gap visible.
-            role: 'writer'
+            role: 'writer',
+            ledger: {
+              projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+              runId: ledger?.runId ?? null,
+              checkpointId: ledger?.checkpointId ?? null,
+              chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+              sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+              step: ledger?.step ?? 'write-scene'
+            }
           }
         )
       } else {
@@ -1179,7 +1225,13 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
           signal,
           complexity,
           sessionBudget: _sessionBudget,
-          role: 'writer'
+          role: 'writer',
+          ledger: {
+            projectId: useProjectStore().currentProjectId ?? null,
+            chapterId: sceneBrief?.sectionIndex ?? null,
+            sceneId: sceneBrief?.id ?? null,
+            step: 'write-scene'
+          }
         })
       }
 

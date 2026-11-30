@@ -111,7 +111,16 @@ export function excerptForSummary(prose: string, max = SUMMARY_EXCERPT_MAX_CHARS
   return `${prose.slice(0, head)}\n\n[... middle of the scene omitted ...]\n\n${prose.slice(-tail)}`
 }
 
-export async function computeSummary(fullProse: any, structured: any) {
+export async function computeSummary(
+  fullProse: any,
+  structured: any,
+  ledger?: {
+    projectId?: string | number | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
+) {
   const provided = structured?.summary
   if (typeof provided === 'string' && provided.trim()) return cleanSummary(provided)
 
@@ -123,7 +132,8 @@ export async function computeSummary(fullProse: any, structured: any) {
       {
         feature: FEATURES.STORY_GENERATION,
         temperature: 0.3,
-        maxTokens: 200
+        maxTokens: 200,
+        ...(ledger ? { ledger } : {})
       }
     )
     return cleanSummary(summaryResponse)

@@ -15,13 +15,15 @@ export async function executeGeneration({
   systemPrompt,
   schema,
   complexity,
-  workspaceType
+  workspaceType,
+  ledger
 }: {
   userPrompt: any
   systemPrompt: any
   schema: any
   complexity: any
   workspaceType: any
+  ledger?: { projectId?: string | number | null; step?: string | null }
 }) {
   for (let attempt = 0; attempt <= MAX_PARSE_RETRIES; attempt++) {
     // Transport/auth errors propagate out of the loop as-is (aiGenerate has
@@ -29,7 +31,8 @@ export async function executeGeneration({
     const response = await aiGenerate(userPrompt, systemPrompt, {
       feature: FEATURES.WORLDBUILDING,
       complexity: complexity || undefined,
-      workspaceType
+      workspaceType,
+      ...(ledger ? { ledger } : {})
     })
 
     const parsed = sanitizeJsonResponse(response)

@@ -151,7 +151,8 @@ const LOCATION_SYSTEM_PROMPT = `You generate diverse, unique fictional locations
 export async function generateCharacterFromIdea(
   characterIdea: string,
   manuscriptContext: ManuscriptContext | null = null,
-  existingCharacters: ExistingEntity[] = []
+  existingCharacters: ExistingEntity[] = [],
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedCharacter> {
   const entityContext = await getExistingEntitiesContext()
   const relationshipContextSection = await getIdeaRelationshipContext(
@@ -188,7 +189,8 @@ Example outputs:
 
   try {
     const response = await aiGenerate(userPrompt, IDEA_CHARACTER_SYSTEM_PROMPT, {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
     return parseCharacterResponse(response)
   } catch (error: any) {
@@ -200,7 +202,8 @@ export async function generateCharactersForPlotThread(
   plotThread: PlotThread | null | undefined,
   count = 3,
   manuscriptContext: ManuscriptContext | null = null,
-  existingCharacters: ExistingEntity[] = []
+  existingCharacters: ExistingEntity[] = [],
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedCharacter[]> {
   const projectContext = getProjectContext()
   const entityContext = await getExistingEntitiesContext()
@@ -239,7 +242,8 @@ Do NOT generate name, role, goal identical to any existing character. Be creativ
 
   try {
     const response = await aiGenerate(userPrompt, IDEA_CHARACTER_SYSTEM_PROMPT, {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
     return parseCharacterArrayResponse(response)
   } catch (error: any) {
@@ -250,7 +254,8 @@ Do NOT generate name, role, goal identical to any existing character. Be creativ
 export async function generateLocationsForPlotThread(
   plotThread: PlotThread | null | undefined,
   count = 3,
-  manuscriptContext: ManuscriptContext | null = null
+  manuscriptContext: ManuscriptContext | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedLocation[]> {
   const projectContext = getProjectContext()
   const entityContext = await getExistingEntitiesContext()
@@ -280,7 +285,8 @@ Do NOT generate name identical to any existing location. Be creative and distinc
 
   try {
     const response = await aiGenerate(userPrompt, LOCATION_SYSTEM_PROMPT, {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     const result = sanitizeJsonResponse(response)

@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { appendGenerationCall } from '../services/db-generation-ledger'
+import type { GenerationCallRecord } from '../types/writingQuality'
 
-const STORAGE_KEY = 'versatile-cost-logs'
-const MAX_LOG_SIZE = 500
+const LEGACY_STORAGE_KEY = 'versatile-cost-logs'
 
 interface CostLogEntry {
   id: number
@@ -17,6 +18,20 @@ interface CostLogEntry {
   promptTokens?: number
   completionTokens?: number
   totalTokens?: number
+  /** 'legacy-localStorage' for pre-ledger entries, 'session' for current session. */
+  source?: 'legacy-localStorage' | 'session' | 'ledger'
+  // Ledger fields (P1.5)
+  projectId?: string | number | null
+  runId?: string | null
+  checkpointId?: string | null
+  chapterId?: string | number | null
+  sceneId?: string | number | null
+  step?: string | null
+  status?: string | null
+  tokensState?: 'known' | 'unknown' | 'not_applicable' | null
+  costState?: 'known' | 'unknown' | 'not_applicable' | null
+  cacheState?: 'known' | 'unknown' | 'not_applicable' | null
+  cacheHit?: boolean | null
 }
 
 interface BreakdownEntry {
@@ -29,10 +44,13 @@ interface StringMap<T> {
   [key: string]: T
 }
 
-function loadPersistedLogs(): CostLogEntry[] {
+function loadLegacyLogs(): CostLogEntry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) : []
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY)
+    const parsed = raw ? (JSON.parse(raw) as Partial<CostLogEntry>[]) : []
+    return Array.isArray(parsed)
+      ? parsed.map((e) => ({ ...e, source: 'legacy-localStorage' as const }) as CostLogEntry)
+      : []
   } catch {
     return []
   }
@@ -41,22 +59,64 @@ function loadPersistedLogs(): CostLogEntry[] {
 let nextId = 1
 
 export const useCostTrackingStore = defineStore('costTracking', () => {
-  const sessionLog = ref(loadPersistedLogs())
+  const legacyLog = ref<CostLogEntry[]>(loadLegacyLogs())
+  const sessionEntries = ref<CostLogEntry[]>([])
+  const dataSource = ref<'ledger' | 'compat'>(legacyLog.value.length > 0 ? 'compat' : 'ledger')
 
-  if (sessionLog.value.length > 0) {
-    nextId = Math.max(...sessionLog.value.map((e: CostLogEntry) => e.id)) + 1
+  const allEntries = computed(() => [...legacyLog.value, ...sessionEntries.value])
+  // Compat: existing consumers read sessionLog as the full log.
+  const sessionLog = allEntries
+
+  if (allEntries.value.length > 0) {
+    nextId = Math.max(...allEntries.value.map((e: CostLogEntry) => e.id || 0)) + 1
   }
 
-  function persist() {
-    try {
-      const trimmed = sessionLog.value.slice(-MAX_LOG_SIZE)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed))
-    } catch {}
-  }
-
-  function logCost(entry: Omit<CostLogEntry, 'id' | 'timestamp'>) {
-    sessionLog.value.push({ id: nextId++, timestamp: Date.now(), ...entry })
-    persist()
+  function logCost(
+    entry: Omit<CostLogEntry, 'id' | 'timestamp'>,
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+      status?: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'resumed'
+      durationMs?: number | null
+      error?: string | null
+      cacheHit?: boolean | null
+      cacheState?: 'known' | 'unknown' | 'not_applicable'
+    }
+  ) {
+    const timestamp = Date.now()
+    sessionEntries.value.push({ id: nextId++, timestamp, ...entry, source: 'session' })
+    // Legacy localStorage is read-only/compat only; new data goes to the generation call ledger.
+    void appendGenerationCall({
+      projectId: ledger?.projectId ?? null,
+      runId: ledger?.runId ?? null,
+      checkpointId: ledger?.checkpointId ?? null,
+      chapterId: ledger?.chapterId ?? null,
+      sceneId: ledger?.sceneId ?? null,
+      step: ledger?.step ?? null,
+      provider: entry.provider ?? null,
+      model: entry.model ?? null,
+      feature: entry.feature ?? null,
+      phase: entry.phase ?? null,
+      promptTokens: entry.promptTokens ?? null,
+      completionTokens: entry.completionTokens ?? null,
+      totalTokens: entry.totalTokens ?? null,
+      tokensState:
+        entry.promptTokens != null || entry.completionTokens != null || entry.totalTokens != null
+          ? 'known'
+          : 'unknown',
+      cost: entry.cost ?? null,
+      costState: entry.cost != null ? 'known' : 'unknown',
+      cacheHit: ledger?.cacheHit ?? null,
+      cacheState: ledger?.cacheState ?? 'unknown',
+      status: ledger?.status ?? 'succeeded',
+      durationMs: ledger?.durationMs ?? null,
+      error: ledger?.error ?? null,
+      timestamp
+    }).catch(() => {})
   }
 
   const sessionTotal = computed(() =>
@@ -152,12 +212,59 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
   }
 
   function clearSession() {
-    sessionLog.value = []
-    localStorage.removeItem(STORAGE_KEY)
+    sessionEntries.value = []
+    legacyLog.value = []
+    dataSource.value = 'ledger'
+    try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY)
+    } catch {}
+  }
+
+  async function hydrateFromLedger(projectId?: string | number | null) {
+    const { db } = await import('../services/db-core')
+    if (!db) return
+    let rows: GenerationCallRecord[] = []
+    if (projectId != null) {
+      rows = await db.generationCallLedger.where('projectId').equals(projectId).toArray()
+    } else {
+      rows = await db.generationCallLedger.toArray()
+    }
+    rows.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+    legacyLog.value = []
+    sessionEntries.value = rows.map((r) => ({
+      id: nextId++,
+      timestamp: r.timestamp || Date.now(),
+      model: r.model ?? undefined,
+      provider: r.provider ?? undefined,
+      feature: r.feature ?? undefined,
+      phase: r.phase ?? undefined,
+      cost: Number(r.cost || 0),
+      promptTokens: r.promptTokens ?? undefined,
+      completionTokens: r.completionTokens ?? undefined,
+      totalTokens: r.totalTokens ?? undefined,
+      source: 'ledger' as const,
+      projectId: r.projectId ?? null,
+      runId: r.runId ?? null,
+      checkpointId: r.checkpointId ?? null,
+      chapterId: r.chapterId ?? null,
+      sceneId: r.sceneId ?? null,
+      step: r.step ?? null,
+      status: r.status ?? null,
+      tokensState: (r.tokensState as CostLogEntry['tokensState']) ?? null,
+      costState: (r.costState as CostLogEntry['costState']) ?? null,
+      cacheState: (r.cacheState as CostLogEntry['cacheState']) ?? null,
+      cacheHit: r.cacheHit ?? null
+    }))
+    dataSource.value = 'ledger'
   }
 
   return {
     sessionLog,
+    sessionEntries,
+    legacyLog,
+    allEntries,
+    dataSource,
+    hydrateFromLedger,
     logCost,
     sessionTotal,
     totalPromptTokens,

@@ -151,7 +151,8 @@ ${characterProfiles.map((c: { name?: string }) => buildCharacterProfile(c)).join
           feature: FEATURES.CHARACTER_CHAT,
           signal: abortController?.signal,
           stop,
-          sessionBudget
+          sessionBudget,
+          ledger: { step: 'character-chat' }
         }
       )
       // Sanitize the finished reply so display + persisted history stay clean

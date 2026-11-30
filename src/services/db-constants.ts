@@ -35,6 +35,7 @@ export const TABLES = {
   STORY_SHAPE_ANALYSIS: 'storyShapeAnalysis',
   CHAT_SESSIONS: 'chatSessions',
   GEN_RUNS: 'genRuns',
+  GENERATION_CALL_LEDGER: 'generationCallLedger',
   PROJECT_BLURBS: 'projectBlurbs',
   PROJECT_COVERS: 'projectCovers',
   COMPILE_EDITIONS: 'compileEditions',

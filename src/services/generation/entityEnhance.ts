@@ -42,7 +42,8 @@ export function extractBracketContent(text: string, startIdx: number): string | 
 
 export async function enhanceCharacter(
   partialData: Partial<GeneratedCharacter>,
-  manuscriptContext: { contextText?: string } | null = null
+  manuscriptContext: { contextText?: string } | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedCharacter> {
   const projectContext = getProjectContext()
   const entityContext = await getExistingEntitiesContext()
@@ -109,7 +110,8 @@ All values must be strings. No markdown.`
 
   try {
     const response = await aiGenerate(userPrompt, 'You are a creative character designer.', {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     const parsed = sanitizeJsonResponse(response)
@@ -147,7 +149,8 @@ All values must be strings. No markdown.`
 
 export async function enhanceExistingCharacter(
   charData: GeneratedCharacter,
-  manuscriptContext: { contextText?: string } | null = null
+  manuscriptContext: { contextText?: string } | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedCharacter> {
   const projectContext = getProjectContext()
   const entityContext = await getExistingEntitiesContext()
@@ -179,7 +182,8 @@ No markdown, no explanation, no preamble. JSON only.`
 
   try {
     const response = await aiGenerate(userPrompt, 'You are a creative character designer.', {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     const parsed = sanitizeJsonResponse(response)
@@ -220,7 +224,8 @@ export async function enhanceSingleField(
   fieldName: string,
   currentValue: string,
   allFields: Record<string, any>,
-  manuscriptContext: { contextText?: string } | null = null
+  manuscriptContext: { contextText?: string } | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<string> {
   const projectContext = getProjectContext()
   const entityContext = await getExistingEntitiesContext()
@@ -318,7 +323,8 @@ Single string value, no markdown.`
 
   try {
     const response = await aiGenerate(userPrompt, 'You are a creative writing assistant.', {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     const parsed = sanitizeJsonResponse(response)
@@ -365,7 +371,8 @@ Single string value, no markdown.`
 
 export async function enhanceLocation(
   partialData: Partial<GeneratedLocation>,
-  manuscriptContext: { contextText?: string } | null = null
+  manuscriptContext: { contextText?: string } | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedLocation> {
   const projectContext = getProjectContext()
   const entityContext = await getExistingEntitiesContext()
@@ -422,7 +429,8 @@ All values must be strings. No markdown.`
 
   try {
     const response = await aiGenerate(userPrompt, 'You are a creative location designer.', {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     const parsed = sanitizeJsonResponse(response)
@@ -456,7 +464,8 @@ All values must be strings. No markdown.`
 
 export async function enhancePlotThread(
   partialData: Partial<GeneratedPlotThread>,
-  manuscriptContext: { contextText?: string } | null = null
+  manuscriptContext: { contextText?: string } | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<GeneratedPlotThread> {
   const projectContext = getProjectContext()
 
@@ -519,7 +528,8 @@ All values must be strings or arrays. No markdown.`
 
   try {
     const response = await aiGenerate(userPrompt, 'You are a creative plot designer.', {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     const parsed = sanitizeJsonResponse(response)
@@ -563,7 +573,8 @@ export async function generateTraitSuggestions(
   entityType: string,
   entityData: Record<string, any>,
   existingTraits: string[] = [],
-  manuscriptContext: { contextText?: string } | null = null
+  manuscriptContext: { contextText?: string } | null = null,
+  ledger?: { projectId?: string | number | null; step?: string | null }
 ): Promise<string[]> {
   const typeLabels: Record<string, string> = {
     character: 'character',
@@ -622,7 +633,8 @@ Return as JSON: { "traits": ["trait1", "trait2", "trait3", "trait4", "trait5", "
 
   try {
     const response = await aiGenerate(userPrompt, `You suggest fitting traits for a ${label}.`, {
-      feature: FEATURES.WORLDBUILDING
+      feature: FEATURES.WORLDBUILDING,
+      ...(ledger ? { ledger } : {})
     })
 
     let cleaned = response.trim()

@@ -190,7 +190,11 @@ export function useStoryBlurb() {
 
       const prompt = buildBlurbPrompt(bibleContext, styleSample, { tone, length })
       const raw = resolveFeatureConfig(FEATURES.BLURB)
-      const config: AiGenerateOptions = { provider: raw.provider, model: raw.model ?? undefined }
+      const config: AiGenerateOptions = {
+        provider: raw.provider,
+        model: raw.model ?? undefined,
+        ledger: { projectId: useProjectStore().currentProjectId ?? null, step: 'story-blurb' }
+      }
       const systemPrompt =
         'You are a professional book blurb writer. Write concise, compelling marketing copy for fiction.'
 
