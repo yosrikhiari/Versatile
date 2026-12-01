@@ -234,6 +234,8 @@ export interface GraphStrategyOptions {
   maxAttempts?: number
   /** Resume a previous run's thread instead of starting a new one. */
   threadId?: string
+  /** When true, invoke LangGraph with null input to resume `threadId`. */
+  resume?: boolean
 }
 
 interface WriteParams {
@@ -670,7 +672,14 @@ export function createGraphStrategy(ctx: ParallelStrategyContext, sceneGate: Gra
       })
       const fullProse = chosen.draft.prose
       progress.statusText = `Compiling prose for scene ${scene.sceneNumber}...`
-      const summary = await computeSummary(fullProse, chosen.draft.structured)
+      const summary = await computeSummary(fullProse, chosen.draft.structured, {
+        projectId,
+        runId,
+        checkpointId: options.threadId ?? runId,
+        chapterId: chapterIdFor(scenePlan.value, record.chapterIndex) as string | number | null,
+        sceneId: scene.id ?? null,
+        step: 'scene-summary'
+      })
       const wordCount = countProseWords(fullProse)
       if (scene.subsectionId) {
         await manuscriptStore.updateSubsectionData(
@@ -776,7 +785,12 @@ export function createGraphStrategy(ctx: ParallelStrategyContext, sceneGate: Gra
       }
       let decision =
         mode === 'agentic'
-          ? await editor.decideAgentic(editorState, ctx.abort?.signal?.())
+          ? await editor.decideAgentic(editorState, ctx.abort?.signal?.(), {
+              projectId,
+              runId,
+              checkpointId: options.threadId ?? runId,
+              step: 'editor-decide'
+            })
           : editor.decideWorkflow(editorState)
       // A model that waits on both lanes while work remains would stall the
       // run; the workflow order stands in and the log says so.
@@ -937,7 +951,7 @@ export function createGraphStrategy(ctx: ParallelStrategyContext, sceneGate: Gra
       recursionLimit: scenePlan.value.length * 8 + 20,
       signal: ctx.abort?.signal?.()
     }
-    const resuming = !!options.threadId
+    const resuming = options.resume === true
     let finalState: WritingStateType
     try {
       finalState = (await compiled.invoke(

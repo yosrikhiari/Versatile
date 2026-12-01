@@ -92,6 +92,9 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
       projectId: writeParamsVal.projectId
     })
     const { storyArc, storyBibleDocs, storyContract, projectId, onChunk } = writeParamsVal
+    const runId: string =
+      writeParamsVal.runId || generationTraceId.value || `${projectId}:${Date.now().toString(36)}`
+    const checkpointId: string = writeParamsVal.checkpointId || runId
 
     // The writer's metadata per scene, kept until the scene's chapter is
     // complete so the whole chapter syncs to the bible in one commit (edges
@@ -201,7 +204,15 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
             embeddingContext,
             anchorRole: role,
             anchorConstraints: constraints,
-            emitChunk: stream.emitChunk
+            emitChunk: stream.emitChunk,
+            ledger: {
+              projectId,
+              runId,
+              checkpointId,
+              chapterId: chapterIdFor(scenePlan.value, chapterIndex),
+              sceneId: scene.id ?? null,
+              step: 'write-scene'
+            }
           }
         )
         const fullProse = chosenProse
@@ -211,7 +222,14 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
         progress.statusText = `Compiling prose for scene ${scene.sceneNumber}...`
         // The writer already returned a summary in its structured output; this
         // only falls back to a separate LLM call if it didn't.
-        const summary = await computeSummary(fullProse, chosenStructured)
+        const summary = await computeSummary(fullProse, chosenStructured, {
+          projectId,
+          runId,
+          checkpointId,
+          chapterId: chapterIdFor(scenePlan.value, chapterIndex),
+          sceneId: scene.id ?? null,
+          step: 'scene-summary'
+        })
         const wordCount = countProseWords(fullProse)
 
         if (scene.subsectionId) {
@@ -393,7 +411,12 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
     // readers) never see inconsistent state.
     progress.statusText = 'Writing the middle scenes…'
 
-    async function generateMiddleScene(scene: any, sceneIndex: any, chapterMeta: any) {
+    async function generateMiddleScene(
+      scene: any,
+      sceneIndex: any,
+      chapterMeta: any,
+      chapterIndex: number
+    ) {
       const phaseName = `Writing: "${scene.title || `Scene ${scene.sceneNumber}`}"`
       const scenePhase = actLog.addPhase(ctx.currentTaskId, phaseName)
       const stream = makeSceneStream({ scene, sceneIndex, onChunk })
@@ -425,7 +448,15 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
             embeddingContext,
             pastEvalResults: anchorEvalFeedback || undefined,
             focusInstructions: anchorFocusInstructions || undefined,
-            emitChunk: stream.emitChunk
+            emitChunk: stream.emitChunk,
+            ledger: {
+              projectId,
+              runId,
+              checkpointId,
+              chapterId: chapterIdFor(scenePlan.value, chapterIndex),
+              sceneId: scene.id ?? null,
+              step: 'write-scene'
+            }
           }
         )
         const fullProse = chosenProse
@@ -433,7 +464,14 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
         stream.done(fullProse)
 
         progress.statusText = `Compiling prose for scene ${scene.sceneNumber}...`
-        const summary = await computeSummary(fullProse, chosenStructured)
+        const summary = await computeSummary(fullProse, chosenStructured, {
+          projectId,
+          runId,
+          checkpointId,
+          chapterId: chapterIdFor(scenePlan.value, chapterIndex),
+          sceneId: scene.id ?? null,
+          step: 'scene-summary'
+        })
         const wordCount = countProseWords(fullProse)
 
         markSceneComplete()
@@ -532,7 +570,9 @@ export function createParallelStrategy(ctx: ParallelStrategyContext, sceneGate: 
         await gate()
 
         const waveResults = await Promise.all(
-          wave.map(({ scene, sceneIndex }) => generateMiddleScene(scene, sceneIndex, chapterMeta))
+          wave.map(({ scene, sceneIndex }) =>
+            generateMiddleScene(scene, sceneIndex, chapterMeta, chapterIndex)
+          )
         )
 
         const conflicts = detectSceneConflicts(waveResults)

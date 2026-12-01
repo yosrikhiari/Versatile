@@ -1137,6 +1137,8 @@ export async function aiStream(
       severity: 'warning',
       context: { provider, feature, phase: 'primary-stream' }
     })
+    let resolvedProvider = provider
+    let resolvedModel = model
     const fbResult = await withFallback(async (fbProvider) => {
       if (fbProvider === provider) throw error
       if (options.sessionBudget) {
@@ -1151,7 +1153,7 @@ export async function aiStream(
       }
       const fbModel = defaultModelForProvider(fbProvider)!
       const fbBudget = await prepareCallBudget(fbModel, systemPrompt, prompt, options.maxTokens)
-      return await callSlot(
+      const result = await callSlot(
         fbProvider,
         fbProvider,
         options.background
@@ -1167,9 +1169,12 @@ export async function aiStream(
           })
         )()
       )
+      resolvedProvider = fbProvider
+      resolvedModel = fbModel
+      return result
     }, provider)
     if (options.sessionBudget) {
-      options.sessionBudget.record(provider, 0, 0)
+      options.sessionBudget.record(resolvedProvider, 0, 0)
     }
     void appendGenerationCall({
       projectId: options.ledger?.projectId ?? null,
@@ -1178,8 +1183,8 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
-      provider,
-      model,
+      provider: resolvedProvider,
+      model: resolvedModel,
       feature: feature ?? null,
       phase: options.phase ?? null,
       tokensState: 'unknown',

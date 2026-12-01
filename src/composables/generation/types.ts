@@ -123,7 +123,7 @@ export interface WriteSceneWithGateArgs {
   /**
    * The chapter this scene belongs to, used to scope the established-facts
    * ledger. Omitted means "no scoping", which the anchor-first writer makes
-   * unsafe once any later chapter has been drafted — see
+   * unsafe once any later chapter has been drafted - see
    * `buildStoryStateContext`.
    */
   chapterNumber?: number | null
@@ -137,4 +137,13 @@ export interface WriteSceneWithGateArgs {
   anchorRole?: string
   anchorConstraints?: string
   emitChunk?: (chunk: string, soFar: string) => void
+  /** Generation call ledger context (P1.3). */
+  ledger?: {
+    projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
 }

@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue'
 import BaseIcon from '../shared/BaseIcon.vue'
 import BaseButton from '../ui/BaseButton.vue'
 import BaseAlert from '../ui/BaseAlert.vue'
@@ -9,6 +10,7 @@ import VolumeCompletePanel from './VolumeCompletePanel.vue'
 import VolumeSceneReview from './VolumeSceneReview.vue'
 import VolumePlanPreview from './VolumePlanPreview.vue'
 import ChapterGateReport from './ChapterGateReport.vue'
+import { getPauseReasonCard } from '../../services/generation/pauseReason'
 
 /**
  * The phases every generation run goes through, from the first error screen
@@ -33,11 +35,22 @@ const props = defineProps({
   planContext: { type: Object, default: () => ({ synopsis: '', sparkContext: '', focus: '' }) }
 })
 
-const emit = defineEmits(['open-chapters', 'open-consistency', 'open-read'])
+const emit = defineEmits(['open-chapters', 'open-consistency', 'open-read', 'open-panel'])
 
 const t = (suffix) => (props.testPrefix ? `${props.testPrefix}-${suffix}` : undefined)
 const generator = props.run.generator
 const phase = () => generator.phase.value
+
+const pauseCard = computed(() =>
+  getPauseReasonCard(generator.pauseReason?.value, generator.pauseDetail?.value)
+)
+
+function openPauseDeepLink() {
+  const target = pauseCard.value.deepLink
+  if (!target) return
+  if (target.panel) emit('open-panel', target.panel)
+  if (target.href) window.open(target.href, '_blank', 'noopener')
+}
 </script>
 
 <template>
@@ -189,6 +202,41 @@ const phase = () => generator.phase.value
           }"
         ></div>
       </div>
+
+      <div
+        class="rounded-md border border-border-subtle bg-bg-secondary p-3 space-y-2"
+        :data-test="t('pause-reason-card')"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="font-ui text-xs text-text-primary font-medium">{{ pauseCard.title }}</p>
+            <p class="font-ui text-xs text-text-secondary mt-1 leading-5">{{ pauseCard.detail }}</p>
+          </div>
+          <BaseButton
+            v-if="pauseCard.deepLink"
+            variant="ghost"
+            size="sm"
+            @click="openPauseDeepLink"
+          >
+            {{ pauseCard.deepLink.label }}
+          </BaseButton>
+        </div>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <div>
+            <p class="font-ui text-[11px] text-text-hint uppercase tracking-wide">Impact</p>
+            <p class="font-ui text-xs text-text-secondary leading-5 mt-0.5">
+              {{ pauseCard.impact }}
+            </p>
+          </div>
+          <div>
+            <p class="font-ui text-[11px] text-text-hint uppercase tracking-wide">Next action</p>
+            <p class="font-ui text-xs text-text-secondary leading-5 mt-0.5">
+              {{ pauseCard.nextAction }}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <div class="flex items-center justify-between gap-2 pt-1">
         <p class="font-ui text-xs text-text-hint">Continuing picks up exactly where it stopped.</p>
         <div class="flex items-center gap-2">

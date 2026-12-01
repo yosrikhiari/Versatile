@@ -299,7 +299,18 @@ export function useStoryEditor() {
    * workflow decision marked `fallback`, with the rejection recorded so the
    * decision log shows what the model tried to do.
    */
-  async function decideAgentic(state: EditorState, signal?: AbortSignal): Promise<EditorDecision> {
+  async function decideAgentic(
+    state: EditorState,
+    signal?: AbortSignal,
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
+  ): Promise<EditorDecision> {
     const legal = legalMoves(state)
     const fallback = workflowDecision(state)
     // Nothing to decide: one legal move per lane. Skip the call — it would only
@@ -317,7 +328,8 @@ export function useStoryEditor() {
         schema: buildEditorSchema(legal),
         schemaName: 'editor_decision',
         sessionBudget: _sessionBudget,
-        signal
+        signal,
+        ...(ledger ? { ledger } : {})
       })
     } catch (err: unknown) {
       const reason = err instanceof Error ? err.message : String(err)

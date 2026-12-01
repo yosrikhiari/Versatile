@@ -242,6 +242,15 @@ export interface PromoteApplyResult {
 export type GenerationCallStatus =
   'started' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'resumed'
 
+export type PauseReason =
+  | 'user_pause'
+  | 'budget_limit'
+  | 'provider_error'
+  | 'rate_limit'
+  | 'context_limit'
+  | 'guardrail_block'
+  | 'unknown'
+
 export type LedgerValueState = 'known' | 'unknown' | 'not_applicable'
 
 export interface GenerationCallRecord {
@@ -273,7 +282,7 @@ export interface GenerationCallRecord {
   /** Milliseconds, when known. */
   durationMs?: number | null
   error?: string | null
-  pauseReason?: string | null
+  pauseReason?: PauseReason | null
   /** Extra structured metadata; keep small and serializable. */
   meta?: Record<string, unknown>
   timestamp: number

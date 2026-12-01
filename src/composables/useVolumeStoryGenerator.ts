@@ -64,6 +64,7 @@ import {
   isConfigurationError
 } from './generation/lifecycle'
 import { createPauseGate } from '../utils/pauseGate'
+import { acquireRunLock } from '../services/generation/runLock'
 import { LiveDraftBridge, proseToHtml, countProseWords } from './generation/writing'
 import { createSceneGate } from './generation/writing/sceneGate'
 import { createParallelStrategy } from './generation/writing/parallelStrategy'
@@ -229,6 +230,35 @@ export function useVolumeStoryGenerator() {
   const pauseGate = createPauseGate()
   const isPaused = pauseGate.isPaused
   const pauseRequested = pauseGate.isRequested
+  const pauseReason = ref<import('../types/writingQuality').PauseReason | null>(null)
+  const pauseDetail = ref<string | null>(null)
+  let activeRunLockRelease: (() => void) | null = null
+
+  function releaseActiveRunLock() {
+    if (activeRunLockRelease) {
+      try {
+        activeRunLockRelease()
+      } catch {
+        // best-effort
+      }
+      activeRunLockRelease = null
+    }
+  }
+
+  async function claimRunLock(projectId: string | number | null | undefined) {
+    if (!projectId) return { acquired: true as const }
+    const handle = await acquireRunLock(projectId)
+    if (!handle.acquired) {
+      return {
+        acquired: false as const,
+        reason: 'duplicate-active-run',
+        ownerId: handle.ownerId
+      }
+    }
+    releaseActiveRunLock()
+    activeRunLockRelease = handle.release
+    return { acquired: true as const, ownerId: handle.ownerId }
+  }
 
   /**
    * Drop any pause and wake whatever is parked on it.
@@ -238,6 +268,8 @@ export function useVolumeStoryGenerator() {
    */
   function clearPauseState() {
     pauseGate.clear()
+    pauseReason.value = null
+    pauseDetail.value = null
   }
 
   /**
@@ -251,6 +283,10 @@ export function useVolumeStoryGenerator() {
     await pauseGate.wait(async () => {
       // `writing` is the only phase with a PAUSED route, which is the point:
       // a run that has already left the writing loop has nothing to hold.
+      if (!pauseReason.value) {
+        pauseReason.value = 'user_pause'
+        pauseDetail.value = 'Paused by user at a safe scene boundary.'
+      }
       await advance('PAUSED')
       progress.statusText = 'Paused'
       // The pause may outlive the tab. Persisting here is what makes the cold
@@ -258,7 +294,7 @@ export function useVolumeStoryGenerator() {
       const pid = writeParams.value?.projectId
       if (pid) commitService.persistCheckpoint(pid)
       if (currentTaskId) {
-        actLog.appendThought(currentTaskId, 0, '\n⏸ Generation paused by user.\n')
+        actLog.appendThought(currentTaskId, 0, '\n? Generation paused by user.\n')
       }
     })
     throwIfAborted()
@@ -302,6 +338,8 @@ export function useVolumeStoryGenerator() {
   })
   const actLog = useActivityLog()
   const generationTraceId = ref<string | null>(null)
+  const generationRunId = ref<string | null>(null)
+  const generationCheckpointId = ref<string | null>(null)
   const generationSpanIds: Record<string, any> = {}
   let currentTaskId: any = null
 
@@ -466,6 +504,37 @@ export function useVolumeStoryGenerator() {
     }
     return (err?.message || 'Generation failed during initial phases') + progressNote
   }
+  function classifyPauseReason(err: any): import('../types/writingQuality').PauseReason {
+    if (!err) return 'unknown'
+    const msg = String(err?.message || err || '').toLowerCase()
+    const name = String(err?.name || '').toLowerCase()
+    if (
+      name === 'sessionbudgetexceedederror' ||
+      msg.includes('budget exceeded') ||
+      msg.includes('budget limit')
+    )
+      return 'budget_limit'
+    if (msg.includes('rate limit') || msg.includes('429') || err?.status === 429)
+      return 'rate_limit'
+    if (
+      msg.includes('context limit') ||
+      msg.includes('context window') ||
+      msg.includes('too many tokens') ||
+      msg.includes('token limit')
+    )
+      return 'context_limit'
+    if (msg.includes('guardrail') || msg.includes('blocked by guardrail')) return 'guardrail_block'
+    if (
+      msg.includes('provider') ||
+      msg.includes('api key') ||
+      msg.includes('network') ||
+      msg.includes('fetch failed') ||
+      msg.includes('econn') ||
+      msg.includes('timeout')
+    )
+      return 'provider_error'
+    return 'unknown'
+  }
 
   // Streams each scene into its own manuscript subsection as it is written and
   // keeps the editor pointed at the scene currently being drafted. Without this
@@ -490,7 +559,10 @@ export function useVolumeStoryGenerator() {
     getGenRun,
     saveGenRun,
     makeInitialGenState,
-    runCreatedSectionIds
+    runCreatedSectionIds,
+    generationTraceId,
+    getPauseState: () => ({ reason: pauseReason.value, detail: pauseDetail.value }),
+    runHealth: () => runHealth
   })
 
   const consistencyService = new ConsistencyService({
@@ -588,6 +660,21 @@ export function useVolumeStoryGenerator() {
   async function resumeGeneration({ projectId, onChunk }: any) {
     if (phase.value !== 'idle') return { resumed: false, reason: 'busy' }
 
+    const existingRun = await getGenRun(projectId)
+    if (!existingRun || !existingRun.state) return { resumed: false, reason: 'no-checkpoint' }
+
+    const state = existingRun.state
+    const plan = Array.isArray(state.scenePlan) ? state.scenePlan : []
+    const chapters = Array.isArray(state.chapterPlan) ? state.chapterPlan : []
+    if (plan.length === 0 || chapters.length === 0) {
+      return { resumed: false, reason: 'invalid-checkpoint' }
+    }
+
+    const lockClaim = await claimRunLock(projectId)
+    if (!lockClaim.acquired) {
+      return { resumed: false, reason: 'duplicate-active-run' }
+    }
+
     // Clear and seed evalStore from persisted history for project-scoped eval tracking
     await clearAndSeedEvalStore(projectId, evalStore)
 
@@ -603,15 +690,19 @@ export function useVolumeStoryGenerator() {
     // chapter boundary; the scenes it restores were audited by a run that is
     // gone.
     consistencyService.auditedUpTo = 0
-    const run = await getGenRun(projectId)
-    if (!run || !run.state) return { resumed: false, reason: 'no-checkpoint' }
 
-    const state = run.state
-    const plan = Array.isArray(state.scenePlan) ? state.scenePlan : []
-    const chapters = Array.isArray(state.chapterPlan) ? state.chapterPlan : []
-    if (plan.length === 0 || chapters.length === 0) {
-      return { resumed: false, reason: 'invalid-checkpoint' }
-    }
+    const resumedRunId =
+      state.runId ??
+      existingRun.runId ??
+      generationTraceId.value ??
+      `vol-gen-${projectId}-${Date.now()}`
+    const resumedCheckpointId =
+      state.checkpointId ?? state.threadId ?? existingRun.checkpointId ?? resumedRunId
+    generationTraceId.value = resumedRunId
+    generationRunId.value = resumedRunId
+    generationCheckpointId.value = resumedCheckpointId
+    pauseReason.value = null
+    pauseDetail.value = null
 
     // The manuscript must still be loaded so we can read existing prose
     const subs: any[] = manuscriptStore.subsections as any[]
@@ -620,6 +711,7 @@ export function useVolumeStoryGenerator() {
     // volume structure changed after the plan was saved, bail out immediately.
     const missingIds = plan.filter((s: any) => s.subsectionId && !subById.has(s.subsectionId))
     if (missingIds.length > 0) {
+      releaseActiveRunLock()
       return { resumed: false, reason: 'subsection-count-mismatch' }
     }
     const summaryBySub = new Map(
@@ -637,7 +729,10 @@ export function useVolumeStoryGenerator() {
       if (group.length === 0) continue
       const firstSub = subById.get(group[0].subsectionId)
       const sectionId = firstSub?.sectionId
-      if (!sectionId) return { resumed: false, reason: 'manuscript-mismatch' }
+      if (!sectionId) {
+        releaseActiveRunLock()
+        return { resumed: false, reason: 'manuscript-mismatch' }
+      }
       sections.push({
         id: sectionId,
         scenes: group,
@@ -674,6 +769,7 @@ export function useVolumeStoryGenerator() {
     if (resumeIndex >= plan.length) {
       // Everything is already written — nothing to resume
       await clearGenRun(projectId)
+      releaseActiveRunLock()
       return { resumed: false, reason: 'already-complete' }
     }
 
@@ -707,6 +803,9 @@ export function useVolumeStoryGenerator() {
 
     writeParams.value = {
       projectId,
+      runId: resumedRunId,
+      checkpointId: resumedCheckpointId,
+      threadId: resumedCheckpointId,
       storyArc: state.storyArc || null,
       storyContract: state.storyContract || '',
       synopsis: state.synopsis || '',
@@ -729,10 +828,43 @@ export function useVolumeStoryGenerator() {
     // panel's catch swallowed it, so Resume appeared to do nothing at all.
     delegatorApi.restorePhase('writing', 'resumed from checkpoint')
     try {
-      await writeNextBatch(resumeIndex)
+      if (settings.orchestrator === 'langgraph') {
+        await runStageWithHeartbeat(
+          projectId,
+          'prose',
+          (heartbeat) => {
+            const params = {
+              ...writeParams.value,
+              onChunk: (payload: any) => {
+                heartbeat(payload?.scene?.title || `scene ${payload?.sceneIndex ?? ''}`)
+                onChunk?.(payload)
+              }
+            }
+            return runGraphGeneration(params, {
+              mode: settings.orchestratorMode,
+              threadId: resumedCheckpointId,
+              resume: true
+            })
+          },
+          undefined,
+          abort.signal()
+        )
+      } else {
+        await writeNextBatch(resumeIndex)
+      }
       return { resumed: true, from: resumeIndex, total: plan.length }
     } catch (err: any) {
-      await delegatorApi.dispatch('ERROR', { error: err, message: err.message || 'Resume failed' })
+      if (isAbortError(err)) {
+        releaseActiveRunLock()
+      } else {
+        pauseReason.value = pauseReason.value ?? 'provider_error'
+        pauseDetail.value = pauseDetail.value ?? (err?.message || 'Resume failed')
+        await commitService.persistCheckpoint(projectId)
+        releaseActiveRunLock()
+      }
+      await delegatorApi
+        .dispatch('ERROR', { error: err, message: err.message || 'Resume failed' })
+        .catch(() => {})
       error.value = err.message || 'Resume failed'
       return { resumed: false, reason: 'error', error: error.value }
     }
@@ -755,6 +887,18 @@ export function useVolumeStoryGenerator() {
     onChunk
   }: any) {
     if (phase.value !== 'idle') return
+
+    const lockClaim = await claimRunLock(projectId)
+    if (!lockClaim.acquired) {
+      error.value =
+        'This project already has an active generation run in another tab or session. Resume or stop that run before starting a new one.'
+      pauseReason.value = 'unknown'
+      pauseDetail.value = error.value
+      await delegatorApi
+        .dispatch('ERROR', { error: new Error(error.value), message: error.value })
+        .catch(() => {})
+      return
+    }
 
     // Pinned before the first model call so the plan and every scene that
     // follows retrieve from the same sources, even across a plan-preview pause.
@@ -806,6 +950,8 @@ export function useVolumeStoryGenerator() {
     rejectedPatterns.value = []
 
     generationTraceId.value = `vol-gen-${projectId}-${Date.now()}`
+    generationRunId.value = generationTraceId.value
+    generationCheckpointId.value = generationTraceId.value
     langfuseService.createTrace(generationTraceId.value, {
       name: 'volume-generation',
       projectId,
@@ -993,7 +1139,7 @@ export function useVolumeStoryGenerator() {
           undefined,
           abort.signal()
         )
-        const REASON_MESSAGES = {
+        const REASON_MESSAGES: Record<string, string> = {
           ai_empty: 'The model found no relationships to map for this cast.',
           ai_failed: 'The relationship model call failed after retry (see console).',
           all_dropped:
@@ -1021,12 +1167,9 @@ export function useVolumeStoryGenerator() {
             (droppedN ? ` (${droppedN} dropped: names didn't match the cast)` : '') +
             '.\n'
         )
-        if (rels === 0 && edges === 0 && (REASON_MESSAGES as any)[netResult.reason]) {
-          actLog.appendThought(
-            currentTaskId,
-            networkPhase,
-            (REASON_MESSAGES as any)[netResult.reason] + '\n'
-          )
+        const reasonMessage = REASON_MESSAGES[String(netResult.reason)]
+        if (rels === 0 && edges === 0 && reasonMessage) {
+          actLog.appendThought(currentTaskId, networkPhase, reasonMessage + '\n')
         }
         actLog.updatePhase(currentTaskId, networkPhase, { status: 'done', detail })
       } catch (err: any) {
@@ -1318,18 +1461,22 @@ export function useVolumeStoryGenerator() {
       // "Generation failed" would be the app lying about its own state.
       if (isAbortError(err)) {
         progress.statusText = 'Stopped'
+        pauseReason.value = pauseReason.value ?? null
         if (activeStage) {
           await updateGenRunStage(projectId, activeStage, { status: 'cancelled' })
         }
         if (currentTaskId) actLog.failTask(currentTaskId, 'Stopped')
+        releaseActiveRunLock()
         throw err
       }
       // Record the failure BEFORE announcing it. The dispatch below can itself
       // throw (a spent budget, a phase with no ERROR route), and when it did,
-      // `error.value` was never assigned and the stage was never marked failed —
+      // `error.value` was never assigned and the stage was never marked failed ?
       // so a run that died mid-planning surfaced as a finished one with an empty
       // manuscript. The report has to survive the reporting.
       error.value = describeRunFailure(err)
+      pauseReason.value = classifyPauseReason(err)
+      pauseDetail.value = err?.message || String(err)
       if (activeStage) {
         await updateGenRunStage(projectId, activeStage, {
           status: 'failed',
@@ -1338,16 +1485,18 @@ export function useVolumeStoryGenerator() {
       }
       // Close the Activity task too, or the drawer keeps counting.
       //
-      // `failTask` marks the task AND every still-running phase failed — it was
+      // `failTask` marks the task AND every still-running phase failed ? it was
       // written for exactly this and had no callers anywhere, so a run that died
-      // mid-planning left "Planning · RUNNING" ticking next to a panel that
+      // mid-planning left "Planning ? RUNNING" ticking next to a panel that
       // already said the run had failed. Nothing ever reconciled the two.
       if (currentTaskId) actLog.failTask(currentTaskId, error.value)
+      await commitService.persistCheckpoint(projectId).catch(() => {})
       await delegatorApi
         .dispatch('ERROR', { error: err, message: error.value })
         .catch((dispatchErr: any) => {
           console.warn('[useVolumeStoryGenerator] ERROR dispatch failed:', dispatchErr)
         })
+      releaseActiveRunLock()
       throw err
     }
   }
@@ -1431,7 +1580,7 @@ export function useVolumeStoryGenerator() {
   // demand: LangGraph is ~325 KB gzipped and a legacy run never needs it.
   async function runGraphGeneration(
     params: Parameters<typeof runParallelGeneration>[0],
-    options: { mode: 'workflow' | 'agentic' }
+    options: { mode: 'workflow' | 'agentic'; threadId?: string; resume?: boolean }
   ) {
     const { createGraphStrategy } = await import('./generation/writing/graphStrategy')
     return createGraphStrategy(strategyCtx, sceneGate).runGraphGeneration(params, options)
@@ -1689,6 +1838,11 @@ export function useVolumeStoryGenerator() {
 
     writeParams.value = {
       projectId,
+      runId: generationRunId.value ?? generationTraceId.value ?? null,
+      checkpointId:
+        generationCheckpointId.value ?? generationRunId.value ?? generationTraceId.value ?? null,
+      threadId:
+        generationCheckpointId.value ?? generationRunId.value ?? generationTraceId.value ?? null,
       storyArc,
       storyContract,
       synopsis: enhancedSynopsis,
@@ -1725,7 +1879,15 @@ export function useVolumeStoryGenerator() {
             }
           }
           return settings.orchestrator === 'langgraph'
-            ? runGraphGeneration(params, { mode: settings.orchestratorMode })
+            ? runGraphGeneration(params, {
+                mode: settings.orchestratorMode,
+                threadId:
+                  generationCheckpointId.value ??
+                  generationRunId.value ??
+                  generationTraceId.value ??
+                  undefined,
+                resume: false
+              })
             : runParallelGeneration(params)
         },
         undefined,
@@ -1738,9 +1900,12 @@ export function useVolumeStoryGenerator() {
       // scene is what lets the author pick this back up — so the report says how
       // far it got rather than presenting a part-written book as a total loss.
       error.value = describeRunFailure(err)
+      pauseReason.value = isAbortError(err) ? (pauseReason.value ?? null) : classifyPauseReason(err)
+      pauseDetail.value = isAbortError(err) ? pauseDetail.value : err?.message || String(err)
       await commitService.persistCheckpoint(projectId)
       if (currentTaskId) actLog.failTask(currentTaskId, error.value)
       await delegatorApi.dispatch('ERROR', { error: err, message: error.value }).catch(() => {})
+      if (!isAbortError(err)) releaseActiveRunLock()
       throw err
     }
   }
@@ -2135,6 +2300,8 @@ export function useVolumeStoryGenerator() {
 
     // Run finished cleanly — drop the crash-recovery checkpoint
     await clearGenRun(projectId)
+    releaseActiveRunLock()
+    clearPauseState()
 
     // Fallback for entry paths that skipped the sequence above (e.g. a
     // single-scene regeneration): make sure the run still lands on `complete`.
@@ -2274,7 +2441,13 @@ export function useVolumeStoryGenerator() {
     // A paused run is parked on a promise no other code will ever resolve.
     // Without this, stopping while paused aborts the signal and then waits
     // forever for a gate that never re-checks it.
-    clearPauseState()
+    pauseGate.clear()
+    pauseReason.value = 'user_pause'
+    pauseDetail.value =
+      'Stopped by user. Completed scenes were saved and the run can be resumed from the last checkpoint.'
+    releaseActiveRunLock()
+    const pid = writeParams.value?.projectId
+    if (pid) void commitService.persistCheckpoint(pid).catch(() => {})
     if (currentTaskId) {
       actLog.appendThought(currentTaskId, 0, '\n⏹ Generation stopped by user.\n')
     }
@@ -2506,6 +2679,12 @@ export function useVolumeStoryGenerator() {
     sceneCount: number,
     wordsPerScene?: number
   ) {
+    const lockClaim = await claimRunLock(projectId)
+    if (!lockClaim.acquired) {
+      throw new Error(
+        'This project already has an active generation run in another tab or session. Resume or stop that run before starting a new one.'
+      )
+    }
     abort.renew()
     isCancelling.value = false
     clearPauseState()
@@ -2532,6 +2711,7 @@ export function useVolumeStoryGenerator() {
     continuationReport.value = report
     isContinuing.value = false
     isCancelling.value = false
+    releaseActiveRunLock()
     progress.statusText = report?.stoppedBy
       ? `Stopped — ${describeReport(report)}`
       : `Done — ${describeReport(report)}`
@@ -2584,6 +2764,7 @@ export function useVolumeStoryGenerator() {
     } catch (err: any) {
       error.value = describeRunFailure(err)
       isContinuing.value = false
+      releaseActiveRunLock()
       throw err
     }
   }
@@ -2690,6 +2871,7 @@ export function useVolumeStoryGenerator() {
     } catch (err: any) {
       error.value = describeRunFailure(err)
       isContinuing.value = false
+      releaseActiveRunLock()
       throw err
     }
   }
@@ -2835,6 +3017,7 @@ export function useVolumeStoryGenerator() {
     } catch (err: any) {
       error.value = describeRunFailure(err)
       isContinuing.value = false
+      releaseActiveRunLock()
       throw err
     }
   }
@@ -2889,6 +3072,7 @@ export function useVolumeStoryGenerator() {
     } catch (err: any) {
       error.value = describeRunFailure(err)
       isContinuing.value = false
+      releaseActiveRunLock()
       throw err
     }
   }
@@ -2901,6 +3085,7 @@ export function useVolumeStoryGenerator() {
     abort.reset()
     isCancelling.value = false
     clearPauseState()
+    releaseActiveRunLock()
     speculativeCache.flush()
     liveDraft.reset()
 
@@ -2970,6 +3155,8 @@ export function useVolumeStoryGenerator() {
     continueGeneration,
     isPaused,
     pauseRequested,
+    pauseReason,
+    pauseDetail,
     // A run is holdable only while the writing loop is live; a run is
     // continuable the moment a hold has been asked for, so the button can flip
     // back before the loop has actually reached its gate.

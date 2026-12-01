@@ -42,6 +42,8 @@ const mockProviders = vi.hoisted(() => ({
   anthropic: { generate: vi.fn(), stream: vi.fn() }
 }))
 
+const mockAppendGenerationCall = vi.hoisted(() => vi.fn(() => Promise.resolve(1)))
+
 vi.mock('@/services/providers/ollama', () => ({
   generate: mockProviders.ollama.generate,
   stream: mockProviders.ollama.stream,
@@ -81,6 +83,10 @@ vi.mock('@/services/aiProviderBudget', () => ({
       this.provider = provider
     }
   }
+}))
+
+vi.mock('@/services/db-generation-ledger', () => ({
+  appendGenerationCall: mockAppendGenerationCall
 }))
 
 const { ollama, openai, anthropic } = mockProviders
@@ -226,5 +232,27 @@ describe('aiStream fallback chain', () => {
 
     expect(onChunk).toHaveBeenCalledWith('partial', 'partial text')
     expect(openai.stream).not.toHaveBeenCalled()
+  })
+
+  it('logs fallback provider/model on successful stream fallback', async () => {
+    mockSettingsStore.aiFallbackChain = ['openai']
+    ollama.stream.mockRejectedValue(FAILURE)
+    openai.stream.mockImplementation((_p, _s, _m, onChunk) => {
+      onChunk('delta', 'complete text')
+      return Promise.resolve('complete text')
+    })
+
+    const onChunk = vi.fn()
+    await aiService.aiStream('prompt', 'system', onChunk, {
+      retryDelay: 1,
+      ledger: { projectId: 'p1', runId: 'r1', step: 'draft' }
+    })
+
+    const calls = mockAppendGenerationCall.mock.calls.map((c) => c[0])
+    const success = calls.find((c) => c.status === 'succeeded')
+    expect(success).toBeTruthy()
+    expect(success.provider).toBe('openai')
+    expect(success.model).not.toBe('llama3')
+    expect(success.runId).toBe('r1')
   })
 })

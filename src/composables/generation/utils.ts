@@ -116,6 +116,8 @@ export async function computeSummary(
   structured: any,
   ledger?: {
     projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
     chapterId?: string | number | null
     sceneId?: string | number | null
     step?: string | null

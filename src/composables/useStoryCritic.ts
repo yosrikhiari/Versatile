@@ -619,6 +619,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
                   schema: FOCUSED_DIMENSION_SCHEMA,
                   schemaName,
                   sessionBudget: _sessionBudget,
+                  ...ledgerOpts,
                   ...JUDGE_SAMPLING
                 }
               ).catch(() => null)) as { score?: number; issue?: string } | null
@@ -657,6 +658,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
                 schema: pacingLabelsSchema(paras.length),
                 schemaName: name,
                 sessionBudget: _sessionBudget,
+                ...ledgerOpts,
                 ...JUDGE_SAMPLING
               }
             ).catch(() => null)) as { labels?: unknown } | null
@@ -733,6 +735,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
               schema,
               schemaName: name,
               sessionBudget: _sessionBudget,
+              ...ledgerOpts,
               ...JUDGE_SAMPLING
             }).catch(() => null)
           const direct = (await judgeCall(
@@ -795,6 +798,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
                 feature: FEATURES.STORY_GENERATION,
                 role: 'critic',
                 sessionBudget: _sessionBudget,
+                ...ledgerOpts,
                 ...JUDGE_SAMPLING
               }
             ).catch(() => null)
@@ -914,6 +918,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
                 schema: EMOTION_ALTERNATIVES_SCHEMA,
                 schemaName: 'emotion_alternatives',
                 sessionBudget: _sessionBudget,
+                ...ledgerOpts,
                 ...JUDGE_SAMPLING
               }
             ).catch(() => null)
@@ -934,6 +939,7 @@ Return JSON evaluation with dimensionScores covering all listed dimensions.`
                     feature: FEATURES.STORY_GENERATION,
                     role: 'critic',
                     sessionBudget: _sessionBudget,
+                    ...ledgerOpts,
                     ...JUDGE_SAMPLING
                   }
                 ).catch(() => null)
@@ -994,6 +1000,7 @@ Return JSON: { "score": number, "issue": "one sentence, or omit if none" }`
             schema: FOCUSED_DIMENSION_SCHEMA,
             schemaName: `focused_${dimension}`,
             sessionBudget: _sessionBudget,
+            ...ledgerOpts,
             ...JUDGE_SAMPLING
           }).catch(() => null)) as { score?: number; issue?: string } | null
           if (!parsedDim || typeof parsedDim.score !== 'number') continue
@@ -1172,15 +1179,25 @@ Your previous answer omitted "score" and "dimensionScores". Return every field: 
     locations,
     sceneProse,
     synopsis,
-    ledger
+    ledger,
+    aiLedger
   }: {
     characters: any
     locations: any
     sceneProse: any
     synopsis: any
     ledger: any
+    aiLedger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) {
     isCheckingConsistency.value = true
+    const aiLedgerOpts = aiLedger ? { ledger: aiLedger } : {}
     const report: { characterIssues: any[]; locationIssues: any[]; error?: string } = {
       characterIssues: [],
       locationIssues: []
@@ -1221,6 +1238,7 @@ Your previous answer omitted "score" and "dimensionScores". Return every field: 
               schema: CONTINUITY_SCHEMA,
               schemaName: 'audit_continuity_facts',
               sessionBudget: _sessionBudget,
+              ...aiLedgerOpts,
               ...JUDGE_SAMPLING
             }
           ).catch(() => null)) as { contradictions?: unknown } | null
@@ -1285,7 +1303,8 @@ Your previous answer omitted "score" and "dimensionScores". Return every field: 
             maxTokens: 1000,
             schema: CONTRADICTION_SCHEMA,
             schemaName: 'contradiction_report',
-            sessionBudget: _sessionBudget
+            sessionBudget: _sessionBudget,
+            ...aiLedgerOpts
           }).catch(() => null)
           if (parsed?.contradictions?.length > 0) {
             return { character: char.name, contradictions: parsed.contradictions }
@@ -1305,7 +1324,8 @@ Your previous answer omitted "score" and "dimensionScores". Return every field: 
             maxTokens: 1000,
             schema: CONTRADICTION_SCHEMA,
             schemaName: 'contradiction_report',
-            sessionBudget: _sessionBudget
+            sessionBudget: _sessionBudget,
+            ...aiLedgerOpts
           }).catch(() => null)
           if (parsed?.contradictions?.length > 0) {
             return { location: loc.name, contradictions: parsed.contradictions }
@@ -1342,7 +1362,19 @@ Your previous answer omitted "score" and "dimensionScores". Return every field: 
    * scene-gate repair uses it instead of writing the whole scene again.
    * Returns null when the call fails; '' means "delete the sentence".
    */
-  async function repairSentence(sentence: string, fact: string): Promise<string | null> {
+  async function repairSentence(
+    sentence: string,
+    fact: string,
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
+  ): Promise<string | null> {
+    const ledgerOpts = ledger ? { ledger } : {}
     const parsed = (await aiGenerateJson(
       buildSentenceRepairPrompt(sentence, fact),
       'You are a careful line editor for fiction.',
@@ -1354,6 +1386,7 @@ Your previous answer omitted "score" and "dimensionScores". Return every field: 
         schema: SENTENCE_REPAIR_SCHEMA,
         schemaName: 'repair_sentence',
         sessionBudget: _sessionBudget,
+        ...ledgerOpts,
         ...JUDGE_SAMPLING
       }
     ).catch(() => null)) as { sentence?: unknown } | null
