@@ -372,7 +372,8 @@ async function extendToTarget(
     signal,
     sessionBudget,
     onChunk,
-    onRawChunk
+    onRawChunk,
+    ledger
   }: any
 ): Promise<string> {
   const target = Number(targetWords) || 0
@@ -411,10 +412,12 @@ Write the continuation now as prose. Output ONLY the new text — no headings, n
       // The top-up is the Writer's work too: same placement, same trace role.
       role: 'writer' as const,
       ledger: {
-        projectId: useProjectStore().currentProjectId ?? null,
-        chapterId: null,
-        sceneId: null,
-        step: 'write-continuation'
+        projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+        runId: ledger?.runId ?? null,
+        checkpointId: ledger?.checkpointId ?? null,
+        chapterId: ledger?.chapterId ?? null,
+        sceneId: ledger?.sceneId ?? null,
+        step: ledger?.step ?? 'write-continuation'
       }
     }
 
@@ -896,10 +899,12 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
           sessionBudget: _sessionBudget,
           role: 'writer',
           ledger: {
-            projectId: useProjectStore().currentProjectId ?? null,
-            chapterId: sceneBrief?.sectionIndex ?? null,
-            sceneId: sceneBrief?.id ?? null,
-            step: 'write-scene'
+            projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+            runId: ledger?.runId ?? null,
+            checkpointId: ledger?.checkpointId ?? null,
+            chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+            sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+            step: ledger?.step ?? 'write-scene'
           }
         })
       }
@@ -1227,10 +1232,12 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
           sessionBudget: _sessionBudget,
           role: 'writer',
           ledger: {
-            projectId: useProjectStore().currentProjectId ?? null,
-            chapterId: sceneBrief?.sectionIndex ?? null,
-            sceneId: sceneBrief?.id ?? null,
-            step: 'write-scene'
+            projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+            runId: ledger?.runId ?? null,
+            checkpointId: ledger?.checkpointId ?? null,
+            chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+            sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+            step: ledger?.step ?? 'write-scene'
           }
         })
       }
@@ -1284,7 +1291,15 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
         signal,
         sessionBudget: _sessionBudget,
         onChunk,
-        onRawChunk
+        onRawChunk,
+        ledger: {
+          projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+          runId: ledger?.runId ?? null,
+          checkpointId: ledger?.checkpointId ?? null,
+          chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+          sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+          step: 'write-continuation'
+        }
       })
       prose = trimOvershoot(prose, estimatedWords)
       // The salvage path in `catch` hands back `accumulated`, so the extension

@@ -23,7 +23,14 @@ export async function executeGeneration({
   schema: any
   complexity: any
   workspaceType: any
-  ledger?: { projectId?: string | number | null; step?: string | null }
+  ledger?: {
+    projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
 }) {
   for (let attempt = 0; attempt <= MAX_PARSE_RETRIES; attempt++) {
     // Transport/auth errors propagate out of the loop as-is (aiGenerate has

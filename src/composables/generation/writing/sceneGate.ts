@@ -159,6 +159,7 @@ export function createSceneGate(ctx: SceneGateContext) {
     sceneIndex,
     storyArc,
     chapterLog = '',
+    chapterNumber = null,
     storyBible,
     storyContract,
     existingEntitiesJson,
@@ -168,7 +169,8 @@ export function createSceneGate(ctx: SceneGateContext) {
     focusInstructions,
     anchorRole,
     anchorConstraints,
-    emitChunk
+    emitChunk,
+    ledger
   }: any): Promise<any> {
     const sections = splitSceneIntoChunks(scene)
 
@@ -193,6 +195,7 @@ export function createSceneGate(ctx: SceneGateContext) {
         scenePhase: sectionPhase,
         storyArc,
         chapterLog,
+        chapterNumber,
         storyBible,
         storyContract,
         existingEntitiesJson,
@@ -202,6 +205,7 @@ export function createSceneGate(ctx: SceneGateContext) {
         focusInstructions,
         anchorRole,
         anchorConstraints,
+        ledger,
         emitChunk: emitChunk
           ? (_proseChunk: any, sectionProse: any) => {
               sectionBuffers[i] = sectionProse || ''
@@ -332,7 +336,8 @@ export function createSceneGate(ctx: SceneGateContext) {
     focusInstructions,
     anchorRole,
     anchorConstraints,
-    emitChunk
+    emitChunk,
+    ledger
   }: WriteSceneWithGateArgs): Promise<GatedScene> {
     const retryGate = autoMode.value
     const maxAttempts = retryGate ? SCENE_MAX_ATTEMPTS : 1
@@ -352,6 +357,7 @@ export function createSceneGate(ctx: SceneGateContext) {
         sceneIndex,
         storyArc,
         chapterLog,
+        chapterNumber,
         storyBible,
         storyContract,
         existingEntitiesJson: sceneEntitiesJson,
@@ -361,7 +367,8 @@ export function createSceneGate(ctx: SceneGateContext) {
         focusInstructions,
         anchorRole,
         anchorConstraints,
-        emitChunk
+        emitChunk,
+        ledger
       })
     }
 
@@ -391,7 +398,8 @@ export function createSceneGate(ctx: SceneGateContext) {
         attemptFeedback,
         attemptFocusInstructions,
         attempt,
-        maxAttempts
+        maxAttempts,
+        ledger
       })
       if (!drafted.ok) continue
       const { prose: proseText, structured } = drafted
@@ -415,7 +423,8 @@ export function createSceneGate(ctx: SceneGateContext) {
         chapterLog,
         sceneEntitiesJson,
         attemptFocusInstructions,
-        baselineWordCount
+        baselineWordCount,
+        ledger
       })
       const criticResult = judged.criticResult
       // An attempt the gate accepts is the scene, whatever its score says --
@@ -451,7 +460,8 @@ export function createSceneGate(ctx: SceneGateContext) {
         sceneEntitiesJson,
         attemptFocusInstructions,
         baselineWordCount,
-        verdict: criticResult
+        verdict: criticResult,
+        ledger
       })
       if (repaired) {
         const rejudged = repaired.judged

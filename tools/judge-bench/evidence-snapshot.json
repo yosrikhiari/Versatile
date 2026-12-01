@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "kind": "versatile-evidence-snapshot",
-  "generatedAt": "2026-11-06T10:37:28.825Z",
+  "generatedAt": "2026-12-01T09:10:59.213Z",
   "git": {
-    "head": "31b794a0",
+    "head": "18f2216c",
     "dirty": true
   },
   "fingerprints": {
     "gate": {
       "sources": {
-        "src/composables/generation/writing/sceneGate.ts": "562355b4b5bf3c69a16a24389a26f2a940b8d677171ceef52410669c258b5f67",
-        "src/composables/useStoryCritic.ts": "4379c8092bca98fa6e192265be8cc83cd2f7f5b2b31c92cbb1ad64d4e4e73215",
+        "src/composables/generation/writing/sceneGate.ts": "ad7a82a5b807a5e1eba2d0d77fab8f53d70609a222a65267006de508addbce9b",
+        "src/composables/useStoryCritic.ts": "8661cc7ad833db5acfdad6399b2526f4e649513bdcc3d8e2d706bfbc2ca8a914",
         "src/composables/criticIsolation.ts": "1a4f9d25bc32af80d2447cf57fa51e4ccb405118a64d5c9b3860e3558d5e08f1",
         "src/services/criticVerdict.ts": "013441bcc755383f61b5ee18efb2e632c3f25460467d38ff69b79ffc32de8b08",
         "src/config/evalDimensions.ts": "131fc50007061c6293a9f7575627fb20985346d32a7766bb60d0fb9f052078ce",
@@ -18,16 +18,16 @@
         "src/config/roles.ts": "ebfcc9e2d8dedc5c4a27fd7af0f3333169dfc2db805cedcbaec486f8f977b36b",
         "src/config/ollama.ts": "bbd96ba1a73f19c1a0500b595c2467adbf4e8b3cd12172c1b413201774de6ac7"
       },
-      "combined": "240a50e54bc6d76c3e50c47ca7816ac37a303765848ce675df9368f0289624e4"
+      "combined": "c4429b3c9c9ffe667951485c20a0bbb84c2a563f9defb127d10f9b166e9e7c6d"
     },
     "prompts": {
       "sources": {
         "src/composables/criticIsolation.ts": "1a4f9d25bc32af80d2447cf57fa51e4ccb405118a64d5c9b3860e3558d5e08f1",
-        "src/composables/useStoryCritic.ts": "4379c8092bca98fa6e192265be8cc83cd2f7f5b2b31c92cbb1ad64d4e4e73215",
-        "src/composables/useStoryEditor.ts": "53023ce71d549037fcb7c0b4b9556bb46eb93ecbb61c54c1d126817716c846f6",
+        "src/composables/useStoryCritic.ts": "8661cc7ad833db5acfdad6399b2526f4e649513bdcc3d8e2d706bfbc2ca8a914",
+        "src/composables/useStoryEditor.ts": "e10d4d4922f7cad0f5130f9fba0ba268240694c2ae9eaa9bb3cb13dce9f24268",
         "src/config/evalDimensions.ts": "131fc50007061c6293a9f7575627fb20985346d32a7766bb60d0fb9f052078ce"
       },
-      "combined": "e0c547785f1130d8765bd86ee03797286e4ad7f420cad4c6068f860619ea04c4"
+      "combined": "4dab4ce8257e72dcccb96111302cc127715e03cf54312bfd40650f58bd8683f8"
     }
   },
   "register": {

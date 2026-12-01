@@ -1048,7 +1048,8 @@ async function planChunked({
   onSkeletonReady,
   sessionBudget,
   signal,
-  plotThreads
+  plotThreads,
+  ledger: _ledger
 }: {
   goal: any
   systemPrompt: any
@@ -1057,6 +1058,14 @@ async function planChunked({
   sessionBudget?: SessionBudget | null
   signal?: AbortSignal
   plotThreads?: any[]
+  ledger?: {
+    projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
 }) {
   const s = goal.structure
   const N = Math.max(1, s.chapters)
@@ -1655,7 +1664,8 @@ export function useStoryDirector() {
     onSkeletonReady,
     research,
     signal,
-    plotThreads
+    plotThreads,
+    ledger
   }: {
     goal: any
     evidence: any
@@ -1664,6 +1674,14 @@ export function useStoryDirector() {
     research: any
     signal?: AbortSignal
     plotThreads?: any[]
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) {
     isPlanning.value = true
     planError.value = null
@@ -1823,7 +1841,8 @@ The JSON must have a "chapters" array. Each chapter object must contain a "scene
               }
             : undefined,
           sessionBudget: _sessionBudget,
-          signal
+          signal,
+          ledger
         })
       } else {
         // Small/default plan: one streaming call with a non-streaming retry
@@ -1871,8 +1890,12 @@ The JSON must have a "chapters" array. Each chapter object must contain a "scene
             sessionBudget: _sessionBudget,
             signal,
             ledger: {
-              projectId: useProjectStore().currentProjectId ?? null,
-              step: 'plan-story-structure'
+              projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+              runId: ledger?.runId ?? null,
+              checkpointId: ledger?.checkpointId ?? null,
+              chapterId: ledger?.chapterId ?? null,
+              sceneId: ledger?.sceneId ?? null,
+              step: ledger?.step ?? 'plan-story-structure'
             }
           }
         )
@@ -1892,8 +1915,12 @@ The JSON must have a "chapters" array. Each chapter object must contain a "scene
             sessionBudget: _sessionBudget,
             signal,
             ledger: {
-              projectId: useProjectStore().currentProjectId ?? null,
-              step: 'plan-story-structure-retry'
+              projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+              runId: ledger?.runId ?? null,
+              checkpointId: ledger?.checkpointId ?? null,
+              chapterId: ledger?.chapterId ?? null,
+              sceneId: ledger?.sceneId ?? null,
+              step: ledger?.step ?? 'plan-story-structure-retry'
             }
           })
           parsed = sanitizeJson(retryResponse) || repairTruncatedJson(retryResponse)

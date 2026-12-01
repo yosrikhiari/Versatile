@@ -31,7 +31,8 @@ export function useStoryRevisor() {
     sceneBrief,
     storyBible,
     existingEntitiesJson,
-    focusInstructions
+    focusInstructions,
+    ledger
   }: {
     draft: any
     critiqueResult: any
@@ -39,6 +40,14 @@ export function useStoryRevisor() {
     storyBible: any
     existingEntitiesJson: any
     focusInstructions: any
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
   }) {
     isRevising.value = true
 
@@ -99,8 +108,12 @@ The original draft is ${wordCount} words. Your revision MUST be between ${minWor
         feature: FEATURES.STORY_GENERATION,
         temperature: 0.4,
         ledger: {
-          projectId: projectStore.currentProjectId ?? null,
-          step: 'revise-scene'
+          projectId: ledger?.projectId ?? projectStore.currentProjectId ?? null,
+          runId: ledger?.runId ?? null,
+          checkpointId: ledger?.checkpointId ?? null,
+          chapterId: ledger?.chapterId ?? null,
+          sceneId: ledger?.sceneId ?? null,
+          step: ledger?.step ?? 'revise-scene'
         }
       })
 
