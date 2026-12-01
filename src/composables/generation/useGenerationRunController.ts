@@ -79,6 +79,7 @@ export function useGenerationRunController(generator: any, deps: RunControllerDe
   const planEdits = ref<any[]>([])
   const liveEntities = ref<any[]>([])
   const resumableRun = ref<any>(null)
+  const resumeError = ref('')
 
   const isActive = computed(() => !GENERATION_RESTING_PHASES.includes(generator.phase.value))
   const previewScenes = computed(() =>
@@ -127,6 +128,7 @@ export function useGenerationRunController(generator: any, deps: RunControllerDe
     storyContract.value = ''
     planEdits.value = []
     liveEntities.value = []
+    resumeError.value = ''
   }
 
   /** Record what the planner returned so confirmPlan can hand it back. */
@@ -159,14 +161,24 @@ export function useGenerationRunController(generator: any, deps: RunControllerDe
 
   async function resume() {
     if (!projectStore.currentProjectId) return
+    const pid = projectStore.currentProjectId
     resumableRun.value = null
     resetStreams()
     try {
-      await generator.resumeGeneration({
-        projectId: projectStore.currentProjectId,
+      const result = await generator.resumeGeneration({
+        projectId: pid,
         onPhaseChange: () => {},
         onChunk: handleChunk
       })
+      if (result && result.resumed === false && result.reason === 'duplicate-active-run') {
+        resumeError.value =
+          'This project already has an active generation run in another tab or session. Resume or stop that run before starting a new one.'
+        try {
+          resumableRun.value = await generator.getResumableRun(pid)
+        } catch {
+          // keep card hidden; error message carries the signal
+        }
+      }
     } catch {
       // phase/error set inside the generator
     }
@@ -206,6 +218,7 @@ export function useGenerationRunController(generator: any, deps: RunControllerDe
     storyContract.value = ''
     planEdits.value = []
     liveEntities.value = []
+    resumeError.value = ''
     if (selectedSceneIndex) selectedSceneIndex.value = 0
     // Stop lands here. A run stopped mid-write has a checkpoint, and the idle
     // form used to come back with no trace of it until the panel remounted;
@@ -365,6 +378,7 @@ export function useGenerationRunController(generator: any, deps: RunControllerDe
     planEdits,
     liveEntities,
     resumableRun,
+    resumeError,
     isActive,
     previewScenes,
     sceneReviewEnabled,

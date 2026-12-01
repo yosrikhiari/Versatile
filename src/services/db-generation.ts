@@ -85,13 +85,13 @@ export interface StageHeartbeat {
  * `externalSignal` (the run-level stop) is chained into the same controller so
  * cancelling the run cancels the request too.
  */
-export async function runStageWithHeartbeat(
+export async function runStageWithHeartbeat<T = any>(
   projectId: string,
   stageName: string,
-  workFn: (heartbeat: StageHeartbeat, signal: AbortSignal) => Promise<any>,
+  workFn: (heartbeat: StageHeartbeat, signal: AbortSignal) => Promise<T>,
   idleTimeoutMs?: number,
   externalSignal?: AbortSignal
-) {
+): Promise<T> {
   // 0 = watchdog disabled; the stage then runs until it finishes, fails, or the
   // run-level stop fires. See config/timeLimits.
   const ms = resolveTimeLimit(idleTimeoutMs || STAGE_IDLE_TIMEOUT_MS[stageName] || 5 * 60 * 1000)
@@ -130,7 +130,7 @@ export async function runStageWithHeartbeat(
   }
 
   try {
-    const idleGuard = new Promise((_, reject) => {
+    const idleGuard = new Promise<never>((_, reject) => {
       rejectIdle = reject
       arm()
     })
@@ -158,14 +158,14 @@ export async function runStageWithHeartbeat(
  * with no intermediate progress to report. Prefer `runStageWithHeartbeat` for
  * anything that completes in units.
  */
-export async function runStageWithTimeout(
+export async function runStageWithTimeout<T = any>(
   projectId: string,
   stageName: string,
-  workFn: (signal: AbortSignal) => Promise<any>,
+  workFn: (signal: AbortSignal) => Promise<T>,
   timeoutMs?: number,
   externalSignal?: AbortSignal
-) {
-  return runStageWithHeartbeat(
+): Promise<T> {
+  return runStageWithHeartbeat<T>(
     projectId,
     stageName,
     (_heartbeat, signal) => workFn(signal),
@@ -205,11 +205,26 @@ export async function saveGenRun(projectId: string, state: any) {
   try {
     const plainState = JSON.parse(JSON.stringify(toRaw(state)))
     const existing = await db.genRuns.where('projectId').equals(projectId).first()
+    const record: any = {
+      projectId,
+      updatedAt: Date.now(),
+      state: plainState,
+      runId: plainState?.runId ?? existing?.runId ?? null,
+      checkpointId:
+        plainState?.checkpointId ?? plainState?.threadId ?? existing?.checkpointId ?? null,
+      pauseReason: plainState?.pauseReason ?? null,
+      pauseDetail: plainState?.pauseDetail ?? null
+    }
+    if (Object.prototype.hasOwnProperty.call(plainState || {}, 'lock')) {
+      record.lock = plainState.lock ?? null
+    } else if (existing && Object.prototype.hasOwnProperty.call(existing, 'lock')) {
+      record.lock = existing.lock
+    }
     if (existing) {
-      await db.genRuns.update(existing.id, { updatedAt: Date.now(), state: plainState })
+      await db.genRuns.update(existing.id, record)
       return existing.id
     }
-    return await db.genRuns.add({ projectId, updatedAt: Date.now(), state: plainState })
+    return await db.genRuns.add(record)
   } catch (error) {
     console.warn('Failed to save generation checkpoint:', error)
     return null
@@ -232,7 +247,7 @@ export async function clearGenRun(projectId: string) {
   if (!projectId) return
   try {
     const rows = await db.genRuns.where('projectId').equals(projectId).toArray()
-    if (rows.length) await db.genRuns.bulkDelete(rows.map((r: any) => r.id))
+    if (rows.length) await db.genRuns.bulkDelete(rows.map((r: { id: number }) => r.id))
   } catch (error) {
     console.warn('Failed to clear generation checkpoint:', error)
   }

@@ -18,6 +18,9 @@ export class CommitService {
   saveGenRun: any
   makeInitialGenState: any
   runCreatedSectionIds: any
+  generationTraceId: any
+  getPauseState: any
+  runHealth: any
 
   constructor({
     writeParams,
@@ -34,7 +37,10 @@ export class CommitService {
     getGenRun,
     saveGenRun,
     makeInitialGenState,
-    runCreatedSectionIds
+    runCreatedSectionIds,
+    generationTraceId,
+    getPauseState,
+    runHealth
   }: {
     writeParams: any
     volumeId: any
@@ -51,6 +57,9 @@ export class CommitService {
     saveGenRun: any
     makeInitialGenState: any
     runCreatedSectionIds?: any
+    generationTraceId?: any
+    getPauseState?: any
+    runHealth?: any
   }) {
     this.writeParams = writeParams
     this.volumeId = volumeId
@@ -67,12 +76,32 @@ export class CommitService {
     this.saveGenRun = saveGenRun
     this.makeInitialGenState = makeInitialGenState
     this.runCreatedSectionIds = runCreatedSectionIds || new Set()
+    this.generationTraceId = generationTraceId ?? null
+    this.getPauseState = getPauseState ?? (() => ({ reason: null, detail: null }))
+    this.runHealth = runHealth ?? null
   }
 
   buildCheckpointState() {
     const wp = this.writeParams.value || {}
+    const pauseState =
+      typeof this.getPauseState === 'function'
+        ? this.getPauseState()
+        : { reason: null, detail: null }
+    const runId = wp.runId ?? this.generationTraceId?.value ?? this.generationTraceId ?? null
+    const checkpointId = wp.checkpointId ?? wp.threadId ?? runId ?? null
+    const runHealthSource = typeof this.runHealth === 'function' ? this.runHealth() : this.runHealth
+    const runHealthSummary =
+      typeof runHealthSource?.summary === 'function'
+        ? runHealthSource.summary()
+        : (runHealthSource?.value ?? runHealthSource ?? null)
     return {
       phase: 'writing',
+      runId,
+      checkpointId,
+      threadId: wp.threadId ?? checkpointId ?? null,
+      pauseReason: pauseState?.reason ?? null,
+      pauseDetail: pauseState?.detail ?? null,
+      runHealth: runHealthSummary,
       volumeId: this.volumeId.value,
       scenePlan: this.scenePlan.value,
       chapterPlan: this.chapterPlan.value,
@@ -87,23 +116,21 @@ export class CommitService {
       research: wp.research ?? null,
       autoMode: this.autoMode.value,
       // Positional array — length is the plan size, not the number written.
-      writtenCount: this.writtenScenes.value.filter((s: any) => s).length,
-      writtenMeta: this.writtenScenes.value
-        .filter((s: any) => s)
-        .map((s: any) => ({
-          sceneNumber: s.sceneNumber,
-          title: s.title,
-          summary: s.summary,
-          characters: s.characters,
-          location: s.location,
-          subsectionId: s.subsectionId
-        })),
+      writtenCount: this.writtenScenes.value.filter(Boolean).length,
+      writtenMeta: this.writtenScenes.value.filter(Boolean).map((s: Record<string, unknown>) => ({
+        sceneNumber: s.sceneNumber,
+        title: s.title,
+        summary: s.summary,
+        characters: s.characters,
+        location: s.location,
+        subsectionId: s.subsectionId
+      })),
       lastSyncedResultIndex: this.lastSyncedResultIndex.value,
       progressTotal: this.progress.total
     }
   }
 
-  async persistCheckpoint(projectId: any) {
+  async persistCheckpoint(projectId: string | null | undefined) {
     // Previously gated on autoMode, which meant the one-click path — the only
     // one long enough to need resuming — was also the only one that never wrote
     // a checkpoint from the parallel writer. A run that stops for any reason is
@@ -123,7 +150,7 @@ export class CommitService {
         prose: {
           ...(base.stages?.prose || {}),
           status: 'running',
-          written: this.writtenScenes.value.filter((s: any) => s).length,
+          written: this.writtenScenes.value.filter(Boolean).length,
           total: this.scenePlan.value.length
         }
       }
@@ -147,12 +174,12 @@ export class CommitService {
    *   when the caller has no index.
    */
   async commitAndStoreScene(
-    scene: any,
-    fullProse: any,
-    sectionIdx: any,
-    sections: any,
-    projectId: any,
-    structured: any,
+    scene: Record<string, unknown>,
+    fullProse: string,
+    sectionIdx: number,
+    sections: Array<{ id?: unknown; subsectionIds?: unknown[] }>,
+    projectId: string | null | undefined,
+    structured: Record<string, unknown> | null | undefined,
     sceneIndex?: number,
     /** Set when the quality gate ran out of attempts and kept its best try. */
     gateFailure: string | null = null
@@ -187,10 +214,13 @@ export class CommitService {
     // is returned to the caller's health ledger rather than swallowed.
     if (scene.subsectionId && projectId) {
       const analysis = await writeSceneAnalysis({
-        projectId,
-        subsectionId: scene.subsectionId,
+        projectId: String(projectId),
+        subsectionId: String(scene.subsectionId),
         prose: fullProse,
-        structured: { ...structured, summary },
+        structured: {
+          ...(structured && typeof structured === 'object' ? structured : {}),
+          summary
+        },
         scene
       })
       for (const detail of analysis.errors) {
@@ -220,8 +250,11 @@ export class CommitService {
     if (section) {
       const idSet = new Set(section.subsectionIds || [])
       const totalWords = this.writtenScenes.value
-        .filter((s: any) => s && idSet.has(s.subsectionId))
-        .reduce((sum: number, s: any) => sum + countProseWords(s.prose), 0)
+        .filter((s: Record<string, unknown>) => !!s && idSet.has(s.subsectionId as never))
+        .reduce(
+          (sum: number, s: Record<string, unknown>) => sum + countProseWords(String(s.prose || '')),
+          0
+        )
       await this.manuscriptStore.updateSectionData(section.id, { wordCount: totalWords }, projectId)
     }
   }
@@ -237,7 +270,7 @@ export class CommitService {
    * Scope guard: only aggregates sections created in THIS run (tracked via
    * `runCreatedSectionIds`), so hand-written/edited chapters are never clobbered.
    */
-  async buildManuscript(_scenePlan: any, _writtenScenes: any) {
+  async buildManuscript(_scenePlan: unknown, _writtenScenes: unknown) {
     const sections = this.manuscriptStore.sections
     const subsectionsBySection = this.manuscriptStore.subsectionsBySection
     const runCreatedIds =
@@ -255,11 +288,11 @@ export class CommitService {
       // `this.manuscriptStore` is `any`, which is why the typechecker stayed
       // quiet about it.
       const subs = [...(subsectionsBySection[section.id] || [])].sort(
-        (a: any, b: any) => (a.order || 0) - (b.order || 0)
+        (a: { order?: number }, b: { order?: number }) => (a.order || 0) - (b.order || 0)
       )
       if (subs.length === 0) continue
 
-      const htmlParts = subs.map((s: any) => s.content).filter(Boolean)
+      const htmlParts = subs.map((s: { content?: unknown }) => s.content).filter(Boolean)
       if (htmlParts.length === 0) continue
 
       // Prose lives in exactly one place. The section body used to receive a
@@ -279,7 +312,7 @@ export class CommitService {
    * Currently a no-op placeholder for future finalization steps
    * (e.g., clearing temporary state, emitting completion events).
    */
-  async finalize(_taskId: any) {
+  async finalize(_taskId: unknown) {
     // Placeholder for future finalization logic
     // Could clear caches, emit events, etc.
   }

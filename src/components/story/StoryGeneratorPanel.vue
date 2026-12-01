@@ -42,8 +42,9 @@ import { useSparkContext } from '../../composables/useSparkContext'
 import { useGenerationSettings } from '../../composables/useGenerationSettings'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { t as tChapter } from '../../composables/useChapterI18n'
+import { clearGenRun } from '../../services/db-generation'
 
-const emit = defineEmits(['openChapters', 'open-project-settings'])
+const emit = defineEmits(['openChapters', 'open-project-settings', 'open-panel'])
 
 const projectStore = useProjectStore()
 const storyBibleStore = useStoryBibleStore()
@@ -303,6 +304,19 @@ const handleVolumeResume = () => {
   return volumeRun.resume()
 }
 const handleChapterResume = () => chapterRun.resume()
+const handleDiscardChapterResume = async () => {
+  chapterResumableRun.value = null
+  const pid = projectStore.currentProjectId
+  if (pid) await clearGenRun(pid).catch(() => {})
+}
+
+function handleOpenPanel(panel) {
+  if (panel === 'settings' || panel === 'cost') {
+    emit('open-project-settings')
+    return
+  }
+  emit('open-panel', panel)
+}
 
 /** What confirmPlan hands back to the generator alongside the edited plan. */
 const planContext = computed(() => ({
@@ -905,7 +919,7 @@ onBeforeUnmount(() => {
                 })
               "
               @resume="handleChapterResume"
-              @discard-resume="chapterResumableRun = null"
+              @discard-resume="handleDiscardChapterResume"
               @clear-spark="clearSparkContext"
               @generate="handleChapterGenerate"
               @toggle-research="useResearch = $event"
@@ -962,6 +976,7 @@ onBeforeUnmount(() => {
             @open-chapters="emit('openChapters')"
             @open-consistency="consistencyModalOpen = true"
             @open-read="showVolumeReadModal = true"
+            @open-panel="handleOpenPanel"
           />
         </div>
       </template>
@@ -992,6 +1007,7 @@ onBeforeUnmount(() => {
               :footnote="bibleFootnote"
               @resume="handleVolumeResume"
               @discard-resume="handleDiscardResumable"
+              @open-panel="handleOpenPanel"
               @clear-spark="clearSparkContext"
               @generate="handleVolumeGenerate"
               @toggle-research="useResearch = $event"
@@ -1054,6 +1070,7 @@ onBeforeUnmount(() => {
           @open-chapters="emit('openChapters')"
           @open-consistency="consistencyModalOpen = true"
           @open-read="showVolumeReadModal = true"
+          @open-panel="handleOpenPanel"
         />
 
         <!-- DRIFT TRIGGER: a section like the ones inside the complete panel,

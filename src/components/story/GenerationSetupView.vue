@@ -1,9 +1,12 @@
 <script setup>
+import { computed } from 'vue'
 import BaseIcon from '../shared/BaseIcon.vue'
 import BaseSection from '../ui/BaseSection.vue'
 import BaseButton from '../ui/BaseButton.vue'
 import BaseSwitch from '../ui/BaseSwitch.vue'
 import BaseCheckbox from '../ui/BaseCheckbox.vue'
+import BaseAlert from '../ui/BaseAlert.vue'
+import { getPauseReasonCard } from '../../services/generation/pauseReason'
 
 /**
  * Everything around the settings form that an idle pipeline shows: the
@@ -12,9 +15,10 @@ import BaseCheckbox from '../ui/BaseCheckbox.vue'
  * itself is passed in through the default slot, anything tab-specific (the
  * continuation card) through `before`.
  */
-defineProps({
+const props = defineProps({
   /** { written, total } for an interrupted run, or null. */
   resumable: { type: Object, default: null },
+  resumeError: { type: String, default: '' },
   /** Research library state, or null when the project has no documents. */
   research: { type: Object, default: null },
   sparkContext: { type: String, default: '' },
@@ -41,31 +45,77 @@ const emit = defineEmits([
   'toggle-research',
   'select-all-research',
   'select-no-research',
-  'toggle-doc'
+  'toggle-doc',
+  'open-panel'
 ])
+
+const resumableCard = computed(() => {
+  const r = props.resumable
+  if (!r) return null
+  return r.pauseCard ?? getPauseReasonCard(r.pauseReason, r.pauseDetail)
+})
+
+function openResumableDeepLink() {
+  const target = resumableCard.value?.deepLink
+  if (!target) return
+  if (target.panel) emit('open-panel', target.panel)
+  if (target.href) window.open(target.href, '_blank', 'noopener')
+}
 </script>
 
 <template>
   <div>
+    <div v-if="resumeError" class="px-4 pt-4">
+      <BaseAlert variant="warning">{{ resumeError }}</BaseAlert>
+    </div>
     <!-- Unfinished run -->
     <div
       v-if="resumable"
       :data-test="testPrefix ? `${testPrefix}-resume-card` : undefined"
-      class="mx-4 mt-4 rounded-lg border border-accent/40 bg-accent/5 px-3 py-2.5 flex items-center gap-3"
+      class="mx-4 mt-4 rounded-lg border border-accent/40 bg-accent/5 px-3 py-3 space-y-2.5"
     >
-      <BaseIcon name="history" :size="16" class="text-accent shrink-0" />
-      <p class="flex-1 min-w-0 font-ui text-xs text-text-primary">
-        Unfinished draft — {{ resumable.written }} of {{ resumable.total }} scenes written.
-      </p>
-      <BaseButton variant="ghost" size="sm" @click="emit('discard-resume')">Discard</BaseButton>
-      <BaseButton
-        variant="primary"
-        size="sm"
-        :data-test="testPrefix ? `${testPrefix}-resume-btn` : undefined"
-        @click="emit('resume')"
-      >
-        Resume
-      </BaseButton>
+      <div class="flex items-start gap-3">
+        <BaseIcon name="history" :size="16" class="text-accent shrink-0 mt-0.5" />
+        <div class="flex-1 min-w-0">
+          <p class="font-ui text-xs text-text-primary font-medium">
+            {{ resumableCard?.title || 'Unfinished draft' }}
+          </p>
+          <p class="font-ui text-xs text-text-secondary mt-0.5 leading-5">
+            {{ resumable.written }} of {{ resumable.total }} scenes written.
+            {{ resumableCard?.detail }}
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <BaseButton variant="ghost" size="sm" @click="emit('discard-resume')">Discard</BaseButton>
+          <BaseButton
+            variant="primary"
+            size="sm"
+            :data-test="testPrefix ? `${testPrefix}-resume-btn` : undefined"
+            @click="emit('resume')"
+          >
+            Resume
+          </BaseButton>
+        </div>
+      </div>
+      <div class="grid gap-2 sm:grid-cols-2 pl-7">
+        <div>
+          <p class="font-ui text-[11px] text-text-hint uppercase tracking-wide">Impact</p>
+          <p class="font-ui text-xs text-text-secondary leading-5 mt-0.5">
+            {{ resumableCard?.impact }}
+          </p>
+        </div>
+        <div>
+          <p class="font-ui text-[11px] text-text-hint uppercase tracking-wide">Next action</p>
+          <p class="font-ui text-xs text-text-secondary leading-5 mt-0.5">
+            {{ resumableCard?.nextAction }}
+          </p>
+        </div>
+      </div>
+      <div v-if="resumableCard?.deepLink" class="pl-7">
+        <BaseButton variant="ghost" size="sm" @click="openResumableDeepLink">
+          {{ resumableCard.deepLink.label }}
+        </BaseButton>
+      </div>
     </div>
 
     <slot name="before" />
