@@ -170,17 +170,42 @@ export function useGenerationRunController(generator: any, deps: RunControllerDe
         onPhaseChange: () => {},
         onChunk: handleChunk
       })
-      if (result && result.resumed === false && result.reason === 'duplicate-active-run') {
-        resumeError.value =
-          'This project already has an active generation run in another tab or session. Resume or stop that run before starting a new one.'
-        try {
-          resumableRun.value = await generator.getResumableRun(pid)
-        } catch {
-          // keep card hidden; error message carries the signal
+      if (result && result.resumed === false) {
+        if (result.reason === 'duplicate-active-run') {
+          resumeError.value =
+            'This project already has an active generation run in another tab or session. Resume or stop that run before starting a new one.'
+        } else if (result.reason !== 'already-complete') {
+          const reasonText: Record<string, string> = {
+            'no-checkpoint': 'No resumable checkpoint was found for this project.',
+            'invalid-checkpoint': 'The saved checkpoint is incomplete and cannot be resumed.',
+            'subsection-count-mismatch':
+              'The manuscript structure changed since this run was paused. Discard the old checkpoint or restore the previous structure before resuming.',
+            'manuscript-mismatch':
+              'The manuscript no longer matches the paused run. Discard the old checkpoint or restore the matching manuscript structure.',
+            busy: 'A generation is already running.',
+            error: result.error || 'Resume failed.'
+          }
+          resumeError.value =
+            reasonText[result.reason] ||
+            result.error ||
+            'Resume failed. You can discard the checkpoint and start a new run.'
+        }
+        if (result.reason !== 'already-complete') {
+          try {
+            resumableRun.value = await generator.getResumableRun(pid)
+          } catch {
+            // keep card hidden; resumeError carries the signal
+          }
         }
       }
-    } catch {
-      // phase/error set inside the generator
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Resume failed.'
+      resumeError.value = message || 'Resume failed.'
+      try {
+        resumableRun.value = await generator.getResumableRun(pid)
+      } catch {
+        // ignore
+      }
     }
   }
 
