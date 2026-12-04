@@ -574,5 +574,19 @@ export const SCHEMA_VERSIONS = [
       generationCallLedger:
         '++id, projectId, runId, checkpointId, chapterId, sceneId, step, provider, model, feature, phase, status, timestamp, [projectId+timestamp], [projectId+runId], [runId+timestamp]'
     }
+  },
+  // v62 (2026-12-04): writing rule packs, rules, and voice examples (local-only).
+  // P2.1: normalized style/voice rule storage for the Writing Quality plan.
+  // Scoped (global/project/style_asset), versioned, provenance-bearing; no sync.
+  {
+    version: 62,
+    stores: {
+      writingRulePacks:
+        '++id, projectId, styleAssetId, scope, enabled, precedence, updatedAt, [projectId+scope], [projectId+enabled]',
+      writingRules:
+        '++id, packId, key, kind, mode, severity, enabled, updatedAt, [packId+enabled], [packId+key]',
+      voiceExamples:
+        '++id, packId, projectId, styleAssetId, scope, enabled, updatedAt, [projectId+scope], [projectId+enabled], [packId+enabled]'
+    }
   }
 ]

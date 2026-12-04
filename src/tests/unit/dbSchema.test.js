@@ -35,6 +35,13 @@ const EXPECTED = {
   genRuns: '++id | &projectId, updatedAt',
   generationCallLedger:
     '++id | [projectId+runId], [projectId+timestamp], [runId+timestamp], chapterId, checkpointId, feature, model, phase, projectId, provider, runId, sceneId, status, step, timestamp',
+  // v62: writing rule packs, rules, and voice examples (local-only, P2.1).
+  writingRulePacks:
+    '++id | [projectId+enabled], [projectId+scope], enabled, precedence, projectId, scope, styleAssetId, updatedAt',
+  writingRules:
+    '++id | [packId+enabled], [packId+key], enabled, key, kind, mode, packId, severity, updatedAt',
+  voiceExamples:
+    '++id | [packId+enabled], [projectId+enabled], [projectId+scope], enabled, packId, projectId, scope, styleAssetId, updatedAt',
   graphCheckpoints: 'threadId | projectId, updatedAt',
   generatedStories: '++id | generatedAt, projectId, qualityScore, title, totalWords',
   // v47: edges carry a validity window in chapter-space, so a relationship that
@@ -126,7 +133,7 @@ describe('resolved Dexie schema', () => {
   })
 
   it('opens at the expected version', () => {
-    expect(verno).toBe(61)
+    expect(verno).toBe(62)
   })
 
   it('has exactly the expected set of tables', () => {
