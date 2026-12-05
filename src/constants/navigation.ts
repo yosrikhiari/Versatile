@@ -64,6 +64,12 @@ export const NAV_GROUPS: NavGroup[] = [
         panel: 'voice-lab',
         icon: 'message-square',
         keywords: ['style', 'author', 'tone']
+      },
+      {
+        label: 'Writing Rules',
+        panel: 'writing-rules',
+        icon: 'shield-check',
+        keywords: ['rules', 'style', 'constraints', 'expression', 'preview', 'voice', 'quality']
       }
     ]
   },

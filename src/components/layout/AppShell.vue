@@ -365,6 +365,10 @@ function toggleVoiceLab() {
   activePanelName.value = activePanelName.value === 'voice-lab' ? null : 'voice-lab'
 }
 
+function toggleWritingRules() {
+  activePanelName.value = activePanelName.value === 'writing-rules' ? null : 'writing-rules'
+}
+
 function toggleStoryShape() {
   activePanelName.value = activePanelName.value === 'story-shape' ? null : 'story-shape'
 }
@@ -440,6 +444,7 @@ function handleSidebarNav(name) {
     archive: toggleArchive,
     research: toggleResearch,
     'voice-lab': toggleVoiceLab,
+    'writing-rules': toggleWritingRules,
     'story-shape': toggleStoryShape,
     consistency: toggleConsistency,
     'beta-reader': toggleBetaReader,
@@ -469,6 +474,7 @@ defineExpose({
   toggleNetwork,
   toggleResearch,
   toggleVoiceLab,
+  toggleWritingRules,
   toggleStoryShape,
   toggleConsistency,
   toggleBetaReader,
@@ -781,6 +787,13 @@ watch(
           class="tool-panel w-full lg:w-[420px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-y-auto shrink-0 scrollbar-thin"
         >
           <slot name="voice-lab"></slot>
+        </aside>
+        <aside
+          v-else-if="activePanelName === 'writing-rules' && !flowMode && !focusMode"
+          key="writing-rules"
+          class="tool-panel w-full lg:w-[460px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-y-auto shrink-0 scrollbar-thin"
+        >
+          <slot name="writing-rules"></slot>
         </aside>
         <aside
           v-else-if="activePanelName === 'whatif' && !flowMode && !focusMode"

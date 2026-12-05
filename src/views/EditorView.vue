@@ -26,6 +26,7 @@ import ResearchPanel from '../components/research/ResearchPanel.vue'
 import RelatedPanel from '../components/storybible/RelatedPanel.vue'
 import StoryGeneratorPanel from '../components/story/StoryGeneratorPanel.vue'
 import VoiceLabPanel from '../components/voice-lab/VoiceLabPanel.vue'
+import WritingRulePreviewPanel from '../components/writing-rules/WritingRulePreviewPanel.vue'
 import StoryShapePanel from '../components/storyshape/StoryShapePanel.vue'
 import ConsistencyPanel from '../components/consistency/ConsistencyPanel.vue'
 import OrchestrationPanel from '../components/orchestration/OrchestrationPanel.vue'
@@ -465,6 +466,9 @@ function onCharacterChatClose() {
       </template>
       <template #voice-lab>
         <VoiceLabPanel />
+      </template>
+      <template #writing-rules>
+        <WritingRulePreviewPanel />
       </template>
       <template #related>
         <RelatedPanel @navigate="handleStoryNavigate" />

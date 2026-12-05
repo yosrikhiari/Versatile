@@ -125,4 +125,43 @@ describe('RulePackCompiler (P2.2)', () => {
     expect(result.unknownFindings).toEqual([])
     expect(result.compiled.packIds).toEqual([1])
   })
+
+  it('marks llm_judge rules as unknown/advisory in preview (no judge run)', () => {
+    const compiled = compileRuleSet({
+      packs: [pack({ id: 1 })],
+      rules: [
+        rule({
+          id: 3,
+          key: 'tone_judge',
+          mode: 'llm_judge',
+          label: 'Tone judge',
+          instruction: 'Check tone drift.',
+          checkConfig: {}
+        })
+      ],
+      examples: []
+    })
+    const result = previewRuleSet('Any sample text.', compiled)
+    expect(result.deterministicFindings).toEqual([])
+    expect(result.advisoryFindings).toEqual([])
+    expect(result.unknownFindings).toHaveLength(1)
+    expect(result.unknownFindings[0]).toMatchObject({
+      key: 'tone_judge',
+      mode: 'llm_judge',
+      severity: 'warn'
+    })
+    expect(result.unknownFindings[0].message).toContain('not run in preview')
+  })
+
+  it('returns empty findings for clean text and keeps compiled metadata', () => {
+    const compiled = compileRuleSet({
+      packs: [pack({ id: 1 })],
+      rules: [rule({ id: 1, key: 'no_vague_summary' })],
+      examples: []
+    })
+    const result = previewRuleSet('The kettle clicked off. Mina waited.', compiled)
+    expect(result.deterministicFindings).toEqual([])
+    expect(result.unknownFindings).toEqual([])
+    expect(result.compiled.promptConstraints).toEqual(['Avoid vague summary phrasing.'])
+  })
 })
