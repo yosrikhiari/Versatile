@@ -15,7 +15,9 @@ import { createInputGuard } from './guards/inputGuard'
 import { createQualityGuard } from './guards/qualityGuard'
 import { createCircuitBreakerGuard } from './guards/circuitBreakerGuard'
 import { createIntegrityGuard } from './guards/integrityGuard'
-import type { GuardrailKind } from './types'
+import { createExpressionConstraintGuard } from './guards/expressionConstraintGuard'
+import type { GuardrailKind, GuardrailContext } from './types'
+import type { CompiledRuleSet } from '../types/writingQuality'
 
 export interface GuardrailSetupOptions {
   /** Supplies the ontology snapshot guards validate against. Omit for an empty ontology. */
@@ -28,7 +30,11 @@ export interface GuardrailSetupOptions {
   blockedTerms?: string[]
   /** Per-session invocation cap for `llm`-cost guards. */
   llmBudget?: number
-  /** Register only these kinds. Defaults to all twelve. */
+  /** Compiled writing-rule constraints for the expression-constraint guard. */
+  getCompiledRules?: (
+    context: GuardrailContext
+  ) => CompiledRuleSet | null | undefined | Promise<CompiledRuleSet | null | undefined>
+  /** Register only these kinds. Defaults to all registered guards. */
   only?: GuardrailKind[]
 }
 
@@ -66,6 +72,11 @@ export function installGuardrails(options: GuardrailSetupOptions = {}): Groundin
   if (wanted('quality')) register('quality', createQualityGuard())
   if (wanted('circuit_breaker')) register('circuit_breaker', createCircuitBreakerGuard())
   if (wanted('integrity')) register('integrity', createIntegrityGuard(grounding))
+  if (wanted('expression_constraint'))
+    register(
+      'expression_constraint',
+      createExpressionConstraintGuard({ getCompiledRules: options.getCompiledRules })
+    )
 
   return grounding
 }
