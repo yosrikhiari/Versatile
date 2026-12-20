@@ -145,12 +145,51 @@ test.describe('Writing Rules preview sandbox (P2.4)', () => {
     await expect(page.getByText('2 rules')).toBeVisible()
     await expect(page.getByText('1 deterministic')).toBeVisible()
     await expect(page.getByText('1 LLM judge')).toBeVisible()
-    await expect(page.getByText('No vague summary')).toBeVisible()
+    await expect(page.getByText('No vague summary').first()).toBeVisible()
     await expect(page.getByText('deterministic', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Tone consistency (LLM judge not run in preview)')).toBeVisible()
     await expect(page.getByText('not run', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Rule: no_vague_summary')).toBeVisible()
     await expect(page.getByText('Sample (before)')).toBeVisible()
     await expect(page.getByText('Compiled prompt constraints')).toBeVisible()
+  })
+})
+
+test.describe('Writing Rules management (P2.6)', () => {
+  test('creates pack, adds rule and voice example, toggles', async ({ page }) => {
+    const projectId = await loginAndCreateProject(page, 'P2.6 Rules Mgmt')
+    await page.goto(`/editor/${projectId}`)
+    await expect(page).toHaveURL(/\/editor\//)
+
+    await page.getByRole('button', { name: 'Writing Rules', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Writing rules' })).toBeVisible()
+    await expect(page.getByText('No rule packs')).toBeVisible()
+
+    await page.getByLabel('New pack name').fill('My style pack')
+    await page.getByRole('button', { name: 'Add pack', exact: true }).click()
+    await expect(page.getByText('My style pack').first()).toBeVisible()
+
+    await page.getByLabel('Key', { exact: true }).fill('no_vague')
+    await page.getByLabel('Label', { exact: true }).fill('No vague')
+    await page.getByLabel('Instruction', { exact: true }).fill('Avoid vague phrasing.')
+    await page.getByLabel('Regex pattern (optional)').fill('\\bsomehow\\b')
+    await page.getByRole('button', { name: 'Add rule', exact: true }).click()
+    await expect(page.getByText('No vague')).toBeVisible()
+    await expect(page.getByText('Key: no_vague')).toBeVisible()
+
+    // The rule row is a hairline row (no card), so anchor on the stable key line.
+    const ruleRow = page.getByText('Key: no_vague').locator('..')
+    await ruleRow.getByRole('button', { name: 'Disable', exact: true }).click()
+    await expect(ruleRow.getByText('disabled', { exact: true })).toBeVisible()
+
+    await page.getByLabel('Example label').fill('Concrete voice')
+    await page.getByLabel('Example text').fill('The kettle clicked off.')
+    await page.getByRole('button', { name: 'Add example', exact: true }).click()
+    await expect(page.getByText('Concrete voice')).toBeVisible()
+
+    // Preview still compiles; pack is enabled.
+    await page.getByLabel('Sample text').fill('Somehow it happened.')
+    await page.getByRole('button', { name: 'Run preview', exact: true }).click()
+    await expect(page.getByText('1 active packs')).toBeVisible()
   })
 })

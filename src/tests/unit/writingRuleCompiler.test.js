@@ -108,6 +108,36 @@ describe('RulePackCompiler (P2.2)', () => {
     expect(compiled.voiceExamples.map((e) => e.label)).toEqual(['A', 'B'])
   })
 
+  it('ranks packs by scope before numeric precedence (W1)', () => {
+    const compiled = compileRuleSet({
+      packs: [
+        pack({ id: 1, scope: 'global', precedence: 99, name: 'Global high' }),
+        pack({ id: 2, scope: 'project', precedence: 0, name: 'Project low' }),
+        pack({ id: 3, scope: 'style_asset', precedence: 50, name: 'Style asset' })
+      ],
+      rules: [
+        rule({ id: 10, packId: 1, key: 'same_key', label: 'Global rule', instruction: 'g' }),
+        rule({ id: 11, packId: 2, key: 'same_key', label: 'Project rule', instruction: 'p' }),
+        rule({ id: 12, packId: 3, key: 'other_key', label: 'Style rule', instruction: 's' })
+      ],
+      examples: []
+    })
+
+    // project > style_asset > global, regardless of numeric precedence.
+    expect(compiled.packIds).toEqual([2, 3, 1])
+    // The project rule wins the 'same_key' conflict over the global rule.
+    expect(compiled.rules.find((r) => r.key === 'same_key').id).toBe(11)
+    expect(compiled.conflicts).toEqual([
+      {
+        key: 'same_key',
+        winnerRuleId: 11,
+        loserRuleIds: [10],
+        reason: 'higher precedence pack wins'
+      }
+    ])
+    expect(compiled.promptConstraints).toEqual(['p', 's'])
+  })
+
   it('preview returns deterministic findings and no manuscript writes', () => {
     const compiled = compileRuleSet({
       packs: [pack({ id: 1 })],

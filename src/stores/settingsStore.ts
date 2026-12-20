@@ -51,6 +51,9 @@ const DEFAULT_SETTINGS = {
   // acceptance gate. The flag is the zero-deploy way back: turning it off
   // hides the Chapter tab and leaves the arc path exactly as it was.
   enableChapterGeneration: true,
+  // Writing rule packs (P2): compile enabled scoped rules/examples into
+  // prompt constraints and deterministic checks. Warn-first; off by default.
+  writingRulesEnabled: false,
   // Cloudflare Workers AI account ID. The API token is the secret (stored per
   // provider like every other key); the account ID only addresses the URL, so
   // it lives here in plain settings next to the Ollama endpoint.
@@ -85,6 +88,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const cloudflareAccountId = ref(DEFAULT_SETTINGS.cloudflareAccountId)
   const analysisTier = ref(DEFAULT_SETTINGS.analysisTier)
   const enableChapterGeneration = ref(DEFAULT_SETTINGS.enableChapterGeneration)
+  const writingRulesEnabled = ref(DEFAULT_SETTINGS.writingRulesEnabled)
   const syncFlushIntervalSec = ref(DEFAULT_SETTINGS.syncFlushIntervalSec)
   const orchestrator = ref<'legacy' | 'langgraph'>(DEFAULT_SETTINGS.orchestrator)
   const orchestratorMode = ref<'workflow' | 'agentic'>(DEFAULT_SETTINGS.orchestratorMode)
@@ -151,6 +155,8 @@ export const useSettingsStore = defineStore('settings', () => {
           orchestratorMode.value = data.orchestratorMode
         if (data.enableChapterGeneration !== undefined)
           enableChapterGeneration.value = !!data.enableChapterGeneration
+        if (data.writingRulesEnabled !== undefined)
+          writingRulesEnabled.value = !!data.writingRulesEnabled
       }
 
       // STORAGE_KEYS ref
@@ -191,6 +197,7 @@ export const useSettingsStore = defineStore('settings', () => {
           cloudflareAccountId: cloudflareAccountId.value,
           analysisTier: analysisTier.value,
           enableChapterGeneration: enableChapterGeneration.value,
+          writingRulesEnabled: writingRulesEnabled.value,
           syncFlushIntervalSec: syncFlushIntervalSec.value,
           orchestrator: orchestrator.value,
           orchestratorMode: orchestratorMode.value
@@ -372,6 +379,11 @@ export const useSettingsStore = defineStore('settings', () => {
     saveSettings()
   }
 
+  function setWritingRulesEnabled(value: boolean) {
+    writingRulesEnabled.value = !!value
+    saveSettings()
+  }
+
   function resetToDefaults() {
     ollamaEndpoint.value = DEFAULT_SETTINGS.ollamaEndpoint
     setOllamaConfigEndpoint(DEFAULT_SETTINGS.ollamaEndpoint)
@@ -389,6 +401,7 @@ export const useSettingsStore = defineStore('settings', () => {
     orchestrator.value = DEFAULT_SETTINGS.orchestrator
     orchestratorMode.value = DEFAULT_SETTINGS.orchestratorMode
     enableChapterGeneration.value = DEFAULT_SETTINGS.enableChapterGeneration
+    writingRulesEnabled.value = DEFAULT_SETTINGS.writingRulesEnabled
     syncFlushIntervalSec.value = DEFAULT_SETTINGS.syncFlushIntervalSec
     featureModels.value = {}
     saveSettings()
@@ -465,6 +478,8 @@ export const useSettingsStore = defineStore('settings', () => {
     analysisTier,
     enableChapterGeneration,
     setEnableChapterGeneration,
+    writingRulesEnabled,
+    setWritingRulesEnabled,
     syncFlushIntervalSec,
     setSyncFlushIntervalSec,
     orchestrator,

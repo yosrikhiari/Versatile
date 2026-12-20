@@ -28,9 +28,30 @@ function approxTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4))
 }
 
+/**
+ * W1 scope precedence: project packs outrank style-asset packs, which outrank
+ * the global baseline. Within a scope, the numeric `precedence` tiebreaks, then
+ * stable id order. (Project voice/bible explicit constraints sit above all of
+ * these in the generation context assembly and are not modeled as rule packs.)
+ */
+const SCOPE_RANK: Record<WritingRulePack['scope'], number> = {
+  project: 3,
+  style_asset: 2,
+  global: 1
+}
+
+/**
+ * Default token budget for voice-example injection. Keeps the compiled example
+ * set small so prompts stay bounded; callers may override per surface.
+ */
+export const DEFAULT_MAX_VOICE_TOKENS = 600
+
 function sortPacks(packs: WritingRulePack[]): WritingRulePack[] {
   return [...packs].sort(
-    (a, b) => (b.precedence ?? 0) - (a.precedence ?? 0) || Number(a.id ?? 0) - Number(b.id ?? 0)
+    (a, b) =>
+      (SCOPE_RANK[b.scope] ?? 0) - (SCOPE_RANK[a.scope] ?? 0) ||
+      (b.precedence ?? 0) - (a.precedence ?? 0) ||
+      Number(a.id ?? 0) - Number(b.id ?? 0)
   )
 }
 

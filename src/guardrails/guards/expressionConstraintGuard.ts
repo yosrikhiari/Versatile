@@ -105,7 +105,8 @@ function toResult(
   return {
     kind: 'expression_constraint',
     passed: false,
-    severity: rule.severity === 'block' ? 'blocking' : 'detective',
+    // Warn-first (P2.5): expression constraints report as detective.
+    severity: 'detective',
     message: rule.label || rule.key,
     details: {
       ruleKey: rule.key,

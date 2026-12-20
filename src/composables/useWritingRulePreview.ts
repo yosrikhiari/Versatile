@@ -4,7 +4,11 @@ import {
   listWritingRulesByPack,
   listVoiceExamples
 } from '../services/db-writing-rules'
-import { compileRuleSet, previewRuleSet } from '../services/writingRuleCompiler'
+import {
+  compileRuleSet,
+  previewRuleSet,
+  DEFAULT_MAX_VOICE_TOKENS
+} from '../services/writingRuleCompiler'
 import type { CompiledRuleSet, RulePreviewResult, WritingRule } from '../types/writingQuality'
 
 export function useWritingRulePreview() {
@@ -37,7 +41,12 @@ export function useWritingRulePreview() {
         packs.map((p) => listWritingRulesByPack(p.id, { includeDisabled: false }))
       )
       const rules = ruleLists.flat() as WritingRule[]
-      const nextCompiled = compileRuleSet({ packs, rules, examples })
+      const nextCompiled = compileRuleSet({
+        packs,
+        rules,
+        examples,
+        maxVoiceTokens: DEFAULT_MAX_VOICE_TOKENS
+      })
       compiled.value = nextCompiled
       preview.value = previewRuleSet(text || '', nextCompiled)
       lastRunAt.value = new Date().toISOString()

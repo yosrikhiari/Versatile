@@ -10,6 +10,8 @@ import { computeComplexityLevel } from '../config/modelRouting'
 import { buildSceneContext } from '../services/sceneContextService'
 import { usePromptBuilder } from './usePromptBuilder'
 import { summarizeLog } from '../utils/promptUtils'
+import { loadCompiledWritingRules } from '../services/writingRuleContext'
+import { useSettingsStore } from '../stores/settingsStore'
 import { fitSceneContext } from '../services/ai/contextBudget'
 import { guardScene } from '../guardrails/integration/composableGuardrails'
 import { REFUSAL_PATTERNS } from '../guardrails/guards/contentSafetyGuard'
@@ -775,11 +777,18 @@ export function useStoryWriter() {
       })
       const personaSection = personaBlock ? `\n${personaBlock}\n` : ''
 
+      const settingsStore = useSettingsStore()
+      const ruleContext = await loadCompiledWritingRules({
+        projectId: projectStore.currentProjectId,
+        enabled: settingsStore.writingRulesEnabled
+      })
+      const writingRuleBlock = ruleContext.promptBlock ? `\n${ruleContext.promptBlock}\n` : ''
+
       const systemPrompt = `${activePrompts.writer}${activeCraftRules}${personaSection}
 
 ${PROSE_STYLE_GUIDE}
 ${profileStyleGuide ? `\n${profileStyleGuide}\n` : ''}
-
+${writingRuleBlock}
 ${voiceConstraint}${voiceInstruction}
 
 ${antiPatterns ? antiPatterns + '\n' : ''}
@@ -1035,19 +1044,26 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
         tone: storyArc?.tone
       })
       const { buildSystemPrompt } = usePromptBuilder()
-      const systemPrompt = buildSystemPrompt({
-        categoryType,
-        voiceInstruction,
-        antiPatterns,
-        activeCraftRules,
-        pastEvalResults: pastEvalResults ?? null,
-        proseStyleGuide: PROSE_STYLE_GUIDE,
-        focusInstructions,
-        profileStyleGuide,
-        voiceConstraint,
-        promptOverrides: projectStore.promptOverrides,
-        personaBlock
+      const settingsStore = useSettingsStore()
+      const ruleContext = await loadCompiledWritingRules({
+        projectId: projectStore.currentProjectId,
+        enabled: settingsStore.writingRulesEnabled
       })
+      const writingRuleBlock = ruleContext.promptBlock ? `\n${ruleContext.promptBlock}\n` : ''
+      const systemPrompt =
+        buildSystemPrompt({
+          categoryType,
+          voiceInstruction,
+          antiPatterns,
+          activeCraftRules,
+          pastEvalResults: pastEvalResults ?? null,
+          proseStyleGuide: PROSE_STYLE_GUIDE,
+          focusInstructions,
+          profileStyleGuide,
+          voiceConstraint,
+          promptOverrides: projectStore.promptOverrides,
+          personaBlock
+        }) + writingRuleBlock
 
       const logSummary = summarizeLog(chapterLog)
 

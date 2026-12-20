@@ -2,8 +2,12 @@ import { installGuardrails, buildOntologySnapshot, emptySnapshot } from './setup
 import { setGuardrailEnforcement, type GuardrailEnforcement } from './integration/aiGuardrails'
 import { useStoryBibleStore } from '../stores/storyBibleStore'
 import { useStoryGraphStore } from '../stores/storyGraphStore'
+import { useSettingsStore } from '../stores/settingsStore'
+import { useProjectStore } from '../stores/projectStore'
+import { loadCompiledWritingRules } from '../services/writingRuleContext'
 import type { GroundingService } from './ontology/grounding'
 import type { OntologySnapshot } from './ontology/types'
+import type { GuardrailContext } from './types'
 
 /**
  * Wires the guardrail registry to the live Pinia stores and installs the full
@@ -22,7 +26,25 @@ export function bootstrapGuardrails(
   return installGuardrails({
     llmBudget: options.llmBudget,
     buildSnapshot,
-    getPronouns
+    getPronouns,
+    getCompiledRules: async (context: GuardrailContext) => {
+      try {
+        const settings = useSettingsStore()
+        if (!settings.writingRulesEnabled) return null
+        const projectStore = useProjectStore()
+        const projectId =
+          (context.metadata?.projectId as string | number | undefined) ??
+          projectStore.currentProjectId ??
+          null
+        const result = await loadCompiledWritingRules({
+          projectId,
+          enabled: true
+        })
+        return result.compiled
+      } catch {
+        return null
+      }
+    }
   })
 }
 
