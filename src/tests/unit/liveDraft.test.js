@@ -125,6 +125,32 @@ describe('LiveDraftBridge', () => {
     expect(store.subsections[0].content).toBe('')
   })
 
+  it('marks streamed prose as generating so the editor can flag it unsaved', () => {
+    bridge.begin({ sceneIndex: 0, subsectionId: 's1' })
+    bridge.push('s1', 'The door opened.')
+    vi.advanceTimersByTime(200)
+    expect(store.subsections[0].content).toBe('<p>The door opened.</p>')
+    expect(store.subsections[0].contentStatus).toBe('generating')
+  })
+
+  it('restores the previous row when a flushed draft is abandoned', () => {
+    store.subsections[0] = {
+      ...store.subsections[0],
+      content: '<p>Existing prose.</p>',
+      wordCount: 2,
+      contentStatus: 'generated'
+    }
+    bridge.begin({ sceneIndex: 0, subsectionId: 's1' })
+    bridge.push('s1', 'Partial draft that failed.')
+    vi.advanceTimersByTime(200)
+    expect(store.subsections[0].content).toBe('<p>Partial draft that failed.</p>')
+    expect(store.subsections[0].contentStatus).toBe('generating')
+    bridge.abandon('s1')
+    expect(store.subsections[0].content).toBe('<p>Existing prose.</p>')
+    expect(store.subsections[0].wordCount).toBe(2)
+    expect(store.subsections[0].contentStatus).toBe('generated')
+  })
+
   it('ignores scenes with no subsection id', () => {
     bridge.begin({ sceneIndex: 0, subsectionId: null })
     bridge.push(null, 'text')

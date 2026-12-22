@@ -1,6 +1,7 @@
 import { computeSummary } from '../utils'
 import { proseToHtml, countProseWords } from '../writing/liveDraft'
 import { writeSceneAnalysis } from '../../../services/generation/sceneAnalysis'
+import { appendRunLifecycleEvent } from '../../../services/generation/runLedger'
 
 export class CommitService {
   writeParams: any
@@ -19,6 +20,8 @@ export class CommitService {
   makeInitialGenState: any
   runCreatedSectionIds: any
   generationTraceId: any
+  generationRunId: any
+  generationCheckpointId: any
   getPauseState: any
   runHealth: any
 
@@ -39,6 +42,8 @@ export class CommitService {
     makeInitialGenState,
     runCreatedSectionIds,
     generationTraceId,
+    generationRunId,
+    generationCheckpointId,
     getPauseState,
     runHealth
   }: {
@@ -58,6 +63,8 @@ export class CommitService {
     makeInitialGenState: any
     runCreatedSectionIds?: any
     generationTraceId?: any
+    generationRunId?: any
+    generationCheckpointId?: any
     getPauseState?: any
     runHealth?: any
   }) {
@@ -77,8 +84,38 @@ export class CommitService {
     this.makeInitialGenState = makeInitialGenState
     this.runCreatedSectionIds = runCreatedSectionIds || new Set()
     this.generationTraceId = generationTraceId ?? null
+    this.generationRunId = generationRunId ?? null
+    this.generationCheckpointId = generationCheckpointId ?? null
     this.getPauseState = getPauseState ?? (() => ({ reason: null, detail: null }))
     this.runHealth = runHealth ?? null
+  }
+
+  /**
+   * The project/run/checkpoint identity every committed artifact and ledger row
+   * belongs to. `writeParams` carries the active continuation/resumed identity;
+   * the refs are the fallback for a run that has not written it yet.
+   */
+  getLedgerIdentity(projectId?: string | number | null) {
+    const wp = this.writeParams?.value || {}
+    const runId =
+      this.generationRunId?.value ??
+      this.generationRunId ??
+      this.generationTraceId?.value ??
+      this.generationTraceId ??
+      wp.runId ??
+      null
+    const checkpointId =
+      this.generationCheckpointId?.value ??
+      this.generationCheckpointId ??
+      runId ??
+      wp.checkpointId ??
+      wp.threadId ??
+      null
+    return {
+      projectId: projectId ?? wp.projectId ?? null,
+      runId,
+      checkpointId
+    }
   }
 
   buildCheckpointState() {
@@ -87,8 +124,9 @@ export class CommitService {
       typeof this.getPauseState === 'function'
         ? this.getPauseState()
         : { reason: null, detail: null }
-    const runId = wp.runId ?? this.generationTraceId?.value ?? this.generationTraceId ?? null
-    const checkpointId = wp.checkpointId ?? wp.threadId ?? runId ?? null
+    const identity = this.getLedgerIdentity()
+    const runId = identity.runId
+    const checkpointId = identity.checkpointId
     const runHealthSource = typeof this.runHealth === 'function' ? this.runHealth() : this.runHealth
     const runHealthSummary =
       typeof runHealthSource?.summary === 'function'
@@ -155,7 +193,25 @@ export class CommitService {
         }
       }
       merged.currentStage = 'prose'
-      this.saveGenRun(projectId, merged).catch(() => {})
+      const pauseState =
+        typeof this.getPauseState === 'function'
+          ? this.getPauseState()
+          : { reason: null, detail: null }
+      void Promise.resolve(this.saveGenRun(projectId, merged))
+        .then(() =>
+          appendRunLifecycleEvent({
+            identity: this.getLedgerIdentity(projectId),
+            step: 'run-checkpoint',
+            status: 'succeeded',
+            pauseReason: pauseState?.reason ?? null,
+            meta: {
+              written: this.writtenScenes.value.filter(Boolean).length,
+              total: this.scenePlan.value.length,
+              phase: 'writing'
+            }
+          })
+        )
+        .catch(() => {})
     } catch {
       // never let checkpointing break the run
     }
@@ -186,7 +242,14 @@ export class CommitService {
   ) {
     this.progress.statusText =
       'Compiling prose and generating plot-accurate continuity summaries...'
-    const summary = await computeSummary(fullProse, structured)
+    const section = sections[sectionIdx]
+    const identity = this.getLedgerIdentity(projectId)
+    const summary = await computeSummary(fullProse, structured, {
+      ...identity,
+      chapterId: (section?.id ?? null) as string | number | null,
+      sceneId: (scene.id ?? scene.subsectionId ?? null) as string | number | null,
+      step: 'scene-summary'
+    })
     const wordCount = countProseWords(fullProse)
 
     if (scene.subsectionId) {
@@ -246,7 +309,6 @@ export class CommitService {
 
     // Section total is recomputed from committed scenes (this one included), so
     // it stays correct on re-commit instead of double-counting a rewrite.
-    const section = sections[sectionIdx]
     if (section) {
       const idSet = new Set(section.subsectionIds || [])
       const totalWords = this.writtenScenes.value

@@ -128,7 +128,11 @@ ${revisedText}`
           feature: FEATURES.STORY_GENERATION,
           temperature: 0.3,
           ledger: {
-            projectId: projectStore.currentProjectId ?? null,
+            projectId: ledger?.projectId ?? projectStore.currentProjectId ?? null,
+            runId: ledger?.runId ?? null,
+            checkpointId: ledger?.checkpointId ?? null,
+            chapterId: ledger?.chapterId ?? null,
+            sceneId: ledger?.sceneId ?? null,
             step: 'revise-scene-retry'
           }
         })

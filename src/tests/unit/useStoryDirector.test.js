@@ -324,6 +324,129 @@ describe('useStoryDirector', () => {
       expect(volumeCounts).toEqual({ 1: 10, 2: 10, 3: 10 })
     })
 
+    it('threads run/checkpoint identity and per-call step names through every chunked planning call', async () => {
+      // P1.2–P1.6: nested planning calls used to drop the run ledger, so the
+      // cost/telemetry ledger could not attribute skeleton batches, title
+      // repairs, chapter re-plans, scene plans or scene retries to their run.
+      const skeleton = JSON.stringify({
+        storyArc: { premise: 'P', genre: 'Fantasy', tone: 'Dark', centralConflict: 'c' },
+        chapters: [
+          {
+            chapterNumber: 1,
+            title: 'The Ember Gate',
+            goal: 'Mira steals the ledger from the harbourmaster',
+            hookEnding: 'h1'
+          },
+          {
+            chapterNumber: 2,
+            title: 'The Iron Tide',
+            // Same goal as chapter 1 → duplicate-goal re-plan.
+            goal: 'Mira steals the ledger from the harbourmaster',
+            hookEnding: 'h2'
+          }
+        ]
+      })
+      const repeatedScenes = JSON.stringify({
+        scenes: [
+          {
+            sceneNumber: 1,
+            title: 'The Ledger',
+            whatChanges: 'Mira steals the ledger from the harbourmaster'
+          },
+          {
+            sceneNumber: 2,
+            title: 'The Gate',
+            whatChanges: 'Mira unlocks the harbour gate at midnight'
+          }
+        ]
+      })
+      const retriedScenes = JSON.stringify({
+        scenes: [
+          {
+            sceneNumber: 1,
+            title: 'The Bell',
+            whatChanges: 'Mira rings the harbour bell during the arrest'
+          },
+          {
+            sceneNumber: 2,
+            title: 'The Crowd',
+            whatChanges: 'The crowd closes the harbour gate against the guards'
+          }
+        ]
+      })
+      const seen = []
+      mockAiGenerate.mockImplementation((prompt, _system, opts) => {
+        seen.push({ prompt, ledger: opts?.ledger })
+        if (/chapter skeleton/i.test(prompt)) return skeleton
+        if (/variety rules/i.test(prompt)) {
+          return JSON.stringify({
+            titles: [{ chapterNumber: 2, title: 'Salt Verdict' }]
+          })
+        }
+        if (/Write a REPLACEMENT/i.test(prompt)) {
+          return JSON.stringify({
+            title: 'Salt Verdict',
+            goal: 'Mira confronts the magistrate with the stolen ledger',
+            events: [
+              'Mira presents the ledger to the magistrate',
+              'The magistrate orders the harbour guards to arrest Mira'
+            ]
+          })
+        }
+        if (/YOUR PREVIOUS PLAN FOR THIS CHAPTER WAS REJECTED/i.test(prompt)) {
+          return retriedScenes
+        }
+        return repeatedScenes
+      })
+
+      const { generateStoryPlan } = useStoryDirector()
+      const structuredGoal = {
+        ...goal,
+        horizon: 'long_term',
+        structure: {
+          chapters: 2,
+          scenesPerChapter: 2,
+          wordsPerChapter: 1000,
+          chaptersPerVolume: 2,
+          volumes: 1
+        }
+      }
+      await generateStoryPlan({
+        goal: structuredGoal,
+        evidence: '',
+        ledger: { projectId: 'p1', runId: 'run-1', checkpointId: 'cp-1' }
+      })
+
+      const byStep = Object.fromEntries(seen.map((s) => [s.ledger?.step, s.ledger]))
+      expect(Object.keys(byStep).sort()).toEqual(
+        [
+          'plan-chapter-fix',
+          'plan-chapter-scenes',
+          'plan-chapter-scenes-retry',
+          'plan-chapter-skeleton',
+          'plan-title-repair'
+        ].sort()
+      )
+
+      for (const call of seen) {
+        expect(call.ledger).toBeTruthy()
+        expect(call.ledger.projectId).toBe('p1')
+        expect(call.ledger.runId).toBe('run-1')
+        expect(call.ledger.checkpointId).toBe('cp-1')
+        expect(call.ledger.sceneId).toBeNull()
+      }
+
+      expect(byStep['plan-chapter-skeleton'].chapterId).toBeNull()
+      expect(byStep['plan-title-repair'].chapterId).toBeNull()
+      expect(byStep['plan-chapter-fix'].chapterId).toBe(2)
+      expect(byStep['plan-chapter-scenes-retry'].chapterId).toBe(2)
+
+      const sceneCalls = seen.filter((c) => c.ledger.step === 'plan-chapter-scenes')
+      expect(sceneCalls.map((c) => c.ledger.chapterId)).toEqual([1, 2])
+      // Every call carries a distinct step name, so the ledger separates them.
+      expect(new Set(seen.map((c) => c.ledger.step)).size).toBe(5)
+    })
+
     describe('story identity propagation', () => {
       it("keeps the author's genre when the model paraphrases it back", async () => {
         // storyArc.genre used to win over goal.genre. useStoryWriter reads

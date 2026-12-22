@@ -42,6 +42,8 @@ const EXPECTED = {
     '++id | [packId+enabled], [packId+key], enabled, key, kind, mode, packId, severity, updatedAt',
   voiceExamples:
     '++id | [packId+enabled], [projectId+enabled], [projectId+scope], enabled, packId, projectId, scope, styleAssetId, updatedAt',
+  // v63: durable local voice-eval records (P2.7); primary key is the record id.
+  voiceEvalRecords: 'id | [projectId+createdAt], createdAt, kind, projectId, suite',
   graphCheckpoints: 'threadId | projectId, updatedAt',
   generatedStories: '++id | generatedAt, projectId, qualityScore, title, totalWords',
   // v47: edges carry a validity window in chapter-space, so a relationship that
@@ -133,7 +135,7 @@ describe('resolved Dexie schema', () => {
   })
 
   it('opens at the expected version', () => {
-    expect(verno).toBe(62)
+    expect(verno).toBe(63)
   })
 
   it('has exactly the expected set of tables', () => {

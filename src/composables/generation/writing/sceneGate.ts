@@ -513,7 +513,11 @@ export function createSceneGate(ctx: SceneGateContext) {
     if (plan.rewrites.length && typeof critic?.repairSentence !== 'function') return null
     const replacements: Array<{ sentence: string; replacement: string }> = []
     for (const r of plan.rewrites) {
-      const replacement = await critic.repairSentence(r.sentence, r.fact, ledger)
+      const replacement = await critic.repairSentence(
+        r.sentence,
+        r.fact,
+        ledger ? { ...ledger, step: 'repair-scene' } : undefined
+      )
       if (replacement == null) return null
       replacements.push({ sentence: r.sentence, replacement })
     }
@@ -769,7 +773,7 @@ export function createSceneGate(ctx: SceneGateContext) {
       chapterLog,
       existingEntitiesJson: sceneEntitiesJson,
       focusInstructions: attemptFocusInstructions,
-      ledger
+      ledger: ledger ? { ...ledger, step: 'critique-scene' } : undefined
     })
 
     const dimCov = gateDimensionCoverage(criticResult, workspaceType.value)

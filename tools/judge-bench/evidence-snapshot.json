@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "kind": "versatile-evidence-snapshot",
-  "generatedAt": "2026-12-20T12:54:55.551Z",
+  "generatedAt": "2026-12-22T11:09:40.036Z",
   "git": {
-    "head": "07bb7049",
+    "head": "e4a8a274",
     "dirty": true
   },
   "fingerprints": {
     "gate": {
       "sources": {
-        "src/composables/generation/writing/sceneGate.ts": "ad7a82a5b807a5e1eba2d0d77fab8f53d70609a222a65267006de508addbce9b",
+        "src/composables/generation/writing/sceneGate.ts": "eee2ba6e7963a763dc700704dfe24341ae9aeb27692dd4558ae30118195d4e5a",
         "src/composables/useStoryCritic.ts": "af36bcb396ed9fc5b5b3348116002000d2cfe34e4e3d7c180cbf7ed4bd18f871",
         "src/composables/criticIsolation.ts": "1a4f9d25bc32af80d2447cf57fa51e4ccb405118a64d5c9b3860e3558d5e08f1",
         "src/services/criticVerdict.ts": "013441bcc755383f61b5ee18efb2e632c3f25460467d38ff69b79ffc32de8b08",
@@ -18,7 +18,7 @@
         "src/config/roles.ts": "ebfcc9e2d8dedc5c4a27fd7af0f3333169dfc2db805cedcbaec486f8f977b36b",
         "src/config/ollama.ts": "bbd96ba1a73f19c1a0500b595c2467adbf4e8b3cd12172c1b413201774de6ac7"
       },
-      "combined": "8a346f335961866f73a97ac2510541586572a4c39004b697b5e7ea6b5dc470c7"
+      "combined": "c5f0025cb56572326bca815e427907816fd49d7ccf7dfdb2e268816a67bab91a"
     },
     "prompts": {
       "sources": {

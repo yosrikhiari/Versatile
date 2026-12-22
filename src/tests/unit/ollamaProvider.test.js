@@ -241,6 +241,23 @@ describe('ollama generate', () => {
       'GPU'
     )
   })
+
+  it('keeps the CUDA/PTX cause from an HTTP 500 and suggests moving the role to CPU', async () => {
+    mockFetch.mockResolvedValueOnce(mockTags())
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => ({
+        error:
+          'llama-server process has terminated: exit status 0xc0000409 CUDA error: a PTX JIT compilation failed'
+      })
+    })
+    const err = await ollama.generate('prompt', 'system', 'llama3').catch((e) => e)
+    expect(err.message).toContain('Ollama GPU error')
+    expect(err.message).toContain('PTX JIT compilation failed')
+    expect(err.message).toContain('Settings > AI Providers')
+    expect(err.message).toContain('OLLAMA_INTEL_GPU=1')
+  })
 })
 
 describe('ollama idle timeout', () => {

@@ -588,5 +588,15 @@ export const SCHEMA_VERSIONS = [
       voiceExamples:
         '++id, packId, projectId, styleAssetId, scope, enabled, updatedAt, [projectId+scope], [projectId+enabled], [packId+enabled]'
     }
+  },
+  // v63 (2026-12-22): durable voice-eval records (local-only, P2.7).
+  // Stores reproducible operator records: fixtures, revisions, model/settings,
+  // outputs, deterministic findings and optional de-identified human judgments.
+  // Deliberately NOT in SYNC_ENTITIES (local diagnostic data; no authorship scores).
+  {
+    version: 63,
+    stores: {
+      voiceEvalRecords: 'id, projectId, createdAt, kind, suite, [projectId+createdAt]'
+    }
   }
 ]

@@ -126,6 +126,10 @@ export function createBatchStrategy(ctx: BatchStrategyContext, sceneGate: SceneG
     if (speculativeCache.has(index)) return
     if (!writeParams.value) return
     const { projectId, storyArc, storyContract, storyBibleDocs } = writeParams.value
+    const sections: Array<{
+      id?: string | number | null
+      subsectionIds?: Array<string | number>
+    }> = Array.isArray(writeParams.value.sections) ? writeParams.value.sections : []
     const scene = scenePlan.value[index]
     if (!scene) return
 
@@ -145,6 +149,10 @@ export function createBatchStrategy(ctx: BatchStrategyContext, sceneGate: SceneG
       // prefetch never once produced a hit.
       const existingEntitiesJson = await scopedEntitiesBlob(projectId)
       const scenePhase = null
+      const chapterId =
+        sections.find((sec) =>
+          (sec?.subsectionIds || []).some((id) => String(id) === String(scene.subsectionId))
+        )?.id ?? null
       const result = await writeSceneWithGate({
         scene,
         sceneIndex: index,
@@ -155,7 +163,15 @@ export function createBatchStrategy(ctx: BatchStrategyContext, sceneGate: SceneG
         storyBible: storyBibleDocs,
         storyContract,
         existingEntitiesJson,
-        emitChunk: () => {}
+        emitChunk: () => {},
+        ledger: {
+          projectId,
+          runId: writeParams.value.runId ?? null,
+          checkpointId: writeParams.value.checkpointId ?? writeParams.value.threadId ?? null,
+          chapterId,
+          sceneId: scene.id ?? scene.subsectionId ?? null,
+          step: 'write-scene'
+        }
       })
       speculativeCache.set(index, result)
       prefetchStats.hits++
@@ -185,8 +201,23 @@ export function createBatchStrategy(ctx: BatchStrategyContext, sceneGate: SceneG
   ): Promise<NextBatch> {
     if (!writeParams.value) return null
 
-    const { projectId, storyArc, storyContract, onChunk, storyBibleDocs, sections } =
-      writeParams.value
+    const { projectId, storyArc, storyContract, onChunk, storyBibleDocs } = writeParams.value
+    const sections: Array<{
+      id?: string | number | null
+      subsectionIds?: Array<string | number>
+    }> = Array.isArray(writeParams.value.sections) ? writeParams.value.sections : []
+    const ledgerBase = {
+      projectId,
+      runId: writeParams.value.runId ?? null,
+      checkpointId: writeParams.value.checkpointId ?? writeParams.value.threadId ?? null
+    }
+    const chapterIdForScene = (index: number) => {
+      const scene = scenePlan.value[index]
+      const section = sections.find((sec) =>
+        (sec?.subsectionIds || []).some((id) => String(id) === String(scene?.subsectionId))
+      )
+      return section?.id ?? null
+    }
     const endIndex = batchEndIndex(startIndex, chapterPlan.value, scenePlan.value.length)
 
     // Build running chapter log once from existing scenes (Fix #2 — avoids O(n²) rebuild per scene)
@@ -282,7 +313,13 @@ export function createBatchStrategy(ctx: BatchStrategyContext, sceneGate: SceneG
             extraRejected,
             pastEvalResults: batchEvalFeedback,
             focusInstructions: batchFocusInstructions,
-            emitChunk: stream.emitChunk
+            emitChunk: stream.emitChunk,
+            ledger: {
+              ...ledgerBase,
+              chapterId: chapterIdForScene(i),
+              sceneId: scene.id ?? scene.subsectionId ?? null,
+              step: 'write-scene'
+            }
           })
         } catch (err) {
           stream.abandon()
@@ -384,7 +421,13 @@ export function createBatchStrategy(ctx: BatchStrategyContext, sceneGate: SceneG
           storyBible: storyBibleDocs,
           chapterLog: chapterLogBefore(i),
           existingEntitiesJson: null,
-          focusInstructions: null
+          focusInstructions: null,
+          ledger: {
+            ...ledgerBase,
+            chapterId: chapterIdForScene(i),
+            sceneId: scene.id ?? scene.subsectionId ?? null,
+            step: 'critique-scene'
+          }
         })
         const evalEntry = {
           sceneIndex: i + 1,

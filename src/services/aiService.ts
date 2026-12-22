@@ -141,6 +141,7 @@ export interface AiGenerateOptions {
     chapterId?: string | number | null
     sceneId?: string | number | null
     step?: string | null
+    pauseReason?: import('../types/writingQuality').PauseReason | null
   }
 }
 
@@ -764,6 +765,7 @@ export async function aiGenerate(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
       feature: feature ?? null,
@@ -897,6 +899,7 @@ export async function aiGenerate(
                 chapterId: options.ledger?.chapterId ?? null,
                 sceneId: options.ledger?.sceneId ?? null,
                 step: options.ledger?.step ?? null,
+                pauseReason: options.ledger?.pauseReason ?? null,
                 cacheHit: false,
                 cacheState: 'known',
                 status: 'succeeded',
@@ -919,6 +922,7 @@ export async function aiGenerate(
               chapterId: options.ledger?.chapterId ?? null,
               sceneId: options.ledger?.sceneId ?? null,
               step: options.ledger?.step ?? null,
+              pauseReason: options.ledger?.pauseReason ?? null,
               provider: providerName,
               model: modelName,
               feature: feature ?? null,
@@ -947,6 +951,7 @@ export async function aiGenerate(
             chapterId: options.ledger?.chapterId ?? null,
             sceneId: options.ledger?.sceneId ?? null,
             step: options.ledger?.step ?? null,
+            pauseReason: options.ledger?.pauseReason ?? null,
             provider: providerName,
             model: modelName,
             feature: feature ?? null,
@@ -1097,6 +1102,7 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
       feature: feature ?? null,
@@ -1119,6 +1125,7 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
       feature: feature ?? null,
@@ -1183,6 +1190,7 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      pauseReason: options.ledger?.pauseReason ?? null,
       provider: resolvedProvider,
       model: resolvedModel,
       feature: feature ?? null,
@@ -1229,6 +1237,7 @@ export async function aiGenerateStructured(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
       feature: feature ?? null,
@@ -1335,6 +1344,7 @@ export async function aiGenerateStructured(
               chapterId: options.ledger?.chapterId ?? null,
               sceneId: options.ledger?.sceneId ?? null,
               step: options.ledger?.step ?? null,
+              pauseReason: options.ledger?.pauseReason ?? null,
               cacheHit: false,
               cacheState: 'known',
               status: 'succeeded',
@@ -1357,6 +1367,7 @@ export async function aiGenerateStructured(
             chapterId: options.ledger?.chapterId ?? null,
             sceneId: options.ledger?.sceneId ?? null,
             step: options.ledger?.step ?? null,
+            pauseReason: options.ledger?.pauseReason ?? null,
             provider,
             model,
             feature: feature ?? null,
@@ -1388,6 +1399,26 @@ export async function aiGenerateStructured(
     } catch (err) {
       failLangfuseGen(trace, err, performance.now() - start)
       recordProviderFailure(provider, err)
+      void appendGenerationCall({
+        projectId: options.ledger?.projectId ?? null,
+        runId: options.ledger?.runId ?? null,
+        checkpointId: options.ledger?.checkpointId ?? null,
+        chapterId: options.ledger?.chapterId ?? null,
+        sceneId: options.ledger?.sceneId ?? null,
+        step: options.ledger?.step ?? null,
+        pauseReason: options.ledger?.pauseReason ?? null,
+        provider,
+        model,
+        feature: feature ?? null,
+        phase: options.phase ?? null,
+        tokensState: 'unknown',
+        costState: 'unknown',
+        cacheState: 'unknown',
+        status: 'failed',
+        durationMs: performance.now() - start,
+        error: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now()
+      }).catch(() => {})
 
       // A stalled or truncated structured call still carries everything the
       // model emitted before it stopped. On local hardware regenerating that is

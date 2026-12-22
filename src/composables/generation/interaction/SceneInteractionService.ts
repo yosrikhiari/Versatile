@@ -212,6 +212,14 @@ export class SceneInteractionService {
 
     const { storyArc, storyContract, onChunk } = this.writeParams.value
 
+    const ledgerBase = {
+      projectId,
+      runId: this.writeParams.value.runId ?? null,
+      checkpointId: this.writeParams.value.checkpointId ?? this.writeParams.value.threadId ?? null,
+      chapterId: (scene.chapterId ?? null) as string | number | null,
+      sceneId: (scene.id ?? scene.subsectionId ?? null) as string | number | null
+    }
+
     let fullProse = ''
     const result = await this.writer.writeSceneStructured({
       sceneBrief: scene,
@@ -231,7 +239,8 @@ export class SceneInteractionService {
       embeddingContext,
       storyContract,
       rejectedPatterns: extraRejected,
-      existingEntitiesJson
+      existingEntitiesJson,
+      ledger: { ...ledgerBase, step: 'write-scene' }
     })
     fullProse = result.prose
 
@@ -240,7 +249,10 @@ export class SceneInteractionService {
       prose: fullProse,
       // Reuses the summary the writer already returned; only costs a separate
       // LLM call when the model omitted it.
-      summary: await computeSummary(fullProse, result.structured),
+      summary: await computeSummary(fullProse, result.structured, {
+        ...ledgerBase,
+        step: 'scene-summary'
+      }),
       characters: scene.characters || scene.charactersPresent || [],
       location: scene.location || '',
       sceneNumber: scene.sceneNumber,

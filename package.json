@@ -25,6 +25,7 @@
     "validate:env": "node scripts/validate-env.mjs",
     "prepare": "husky",
     "format": "prettier --write \"src/**/*.{js,ts,vue,css}\"",
+    "voice-eval": "npx vite-node tools/voice-eval/run.mjs",
     "verify:planning": "npx vite-node scripts/verify-planning-fix.mjs",
     "verify:network": "npx vite-node scripts/verify-network-fix.mjs",
     "verify:cast": "npx vite-node scripts/verify-cast-expansion.mjs",

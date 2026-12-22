@@ -182,4 +182,133 @@ describe('generation call ledger (local-only, v61)', () => {
     expect(summary.cacheHits).toBe(1)
     expect(summary.unknownCacheCalls).toBe(1)
   })
+
+  it('applies the same filter in every summary branch and list view', async () => {
+    await appendGenerationCall({
+      projectId: 'p1',
+      runId: 'run-1',
+      step: 'writer',
+      provider: 'ollama',
+      model: 'qwen3:8b',
+      feature: 'story-generation',
+      phase: 'write',
+      status: 'failed',
+      pauseReason: 'provider_error',
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 1
+    })
+    await appendGenerationCall({
+      projectId: 'p1',
+      runId: 'run-1',
+      step: 'critic',
+      provider: 'ollama',
+      model: 'qwen3:8b',
+      feature: 'story-generation',
+      phase: 'review',
+      status: 'succeeded',
+      pauseReason: null,
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 2
+    })
+    await appendGenerationCall({
+      projectId: 'p2',
+      runId: 'run-2',
+      step: 'writer',
+      provider: 'openai',
+      model: 'gpt-4o',
+      feature: 'story-generation',
+      phase: 'write',
+      status: 'failed',
+      pauseReason: 'provider_error',
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 3
+    })
+
+    const byRunFilter = { runId: 'run-1', pauseReason: 'provider_error' }
+    const listed = await listGenerationCallsByProject('p1', byRunFilter)
+    const summaryByProject = await summarizeGenerationCalls({ projectId: 'p1', ...byRunFilter })
+    const summaryByRun = await summarizeGenerationCalls(byRunFilter)
+    const summaryAll = await summarizeGenerationCalls({ pauseReason: 'provider_error' })
+
+    expect(listed).toHaveLength(1)
+    expect(listed[0].step).toBe('writer')
+    expect(summaryByProject.totalCalls).toBe(1)
+    expect(summaryByRun.totalCalls).toBe(1)
+    expect(summaryAll.totalCalls).toBe(2)
+    expect(summaryByProject.byStatus).toEqual({ failed: 1 })
+    expect(summaryByRun.byStatus).toEqual({ failed: 1 })
+  })
+
+  it('preserves known zero values instead of counting them as unknown', async () => {
+    await appendGenerationCall({
+      projectId: 'p1',
+      runId: 'run-1',
+      status: 'succeeded',
+      tokensState: 'known',
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      costState: 'known',
+      cost: 0,
+      cacheState: 'known',
+      cacheHit: false,
+      timestamp: 1
+    })
+    await appendGenerationCall({
+      projectId: 'p1',
+      runId: 'run-1',
+      status: 'succeeded',
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 2
+    })
+
+    const summary = await summarizeGenerationCalls({ projectId: 'p1' })
+    expect(summary.totalCalls).toBe(2)
+    expect(summary.knownTotalTokens).toBe(0)
+    expect(summary.unknownTokenCalls).toBe(1)
+    expect(summary.knownCost).toBe(0)
+    expect(summary.unknownCostCalls).toBe(1)
+    expect(summary.cacheMisses).toBe(1)
+    expect(summary.unknownCacheCalls).toBe(1)
+  })
+
+  it('records pause and resume transition rows with reasons', async () => {
+    await appendGenerationCall({
+      projectId: 'p1',
+      runId: 'run-1',
+      checkpointId: 'cp-1',
+      status: 'paused',
+      pauseReason: 'user_pause',
+      tokensState: 'not_applicable',
+      costState: 'not_applicable',
+      cacheState: 'not_applicable',
+      timestamp: 1
+    })
+    await appendGenerationCall({
+      projectId: 'p1',
+      runId: 'run-1',
+      checkpointId: 'cp-1',
+      status: 'resumed',
+      tokensState: 'not_applicable',
+      costState: 'not_applicable',
+      cacheState: 'not_applicable',
+      timestamp: 2
+    })
+
+    const run = await getGenerationRun('run-1')
+    expect(run.map((r) => r.status)).toEqual(['paused', 'resumed'])
+    expect(run[0].pauseReason).toBe('user_pause')
+    expect(run[1].pauseReason).toBeNull()
+    const paused = await summarizeGenerationCalls({ projectId: 'p1', status: 'paused' })
+    expect(paused.totalCalls).toBe(1)
+    expect(paused.unknownTokenCalls).toBe(0)
+  })
 })

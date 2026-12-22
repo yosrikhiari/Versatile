@@ -28,6 +28,7 @@ interface CostLogEntry {
   sceneId?: string | number | null
   step?: string | null
   status?: string | null
+  pauseReason?: import('../types/writingQuality').PauseReason | null
   tokensState?: 'known' | 'unknown' | 'not_applicable' | null
   costState?: 'known' | 'unknown' | 'not_applicable' | null
   cacheState?: 'known' | 'unknown' | 'not_applicable' | null
@@ -81,6 +82,7 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       sceneId?: string | number | null
       step?: string | null
       status?: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'resumed'
+      pauseReason?: import('../types/writingQuality').PauseReason | null
       durationMs?: number | null
       error?: string | null
       cacheHit?: boolean | null
@@ -113,6 +115,7 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       cacheHit: ledger?.cacheHit ?? null,
       cacheState: ledger?.cacheState ?? 'unknown',
       status: ledger?.status ?? 'succeeded',
+      pauseReason: ledger?.pauseReason ?? null,
       durationMs: ledger?.durationMs ?? null,
       error: ledger?.error ?? null,
       timestamp

@@ -204,6 +204,23 @@ export class ConsistencyService {
     this.skipRequested = true
   }
 
+  /** Run/checkpoint identity for ledger rows emitted from the consistency pass. */
+  aiLedger(
+    projectId: string | number | null | undefined,
+    step: string,
+    extra: { chapterId?: string | number | null; sceneId?: string | number | null } = {}
+  ) {
+    const wp = this.writeParams.value || {}
+    return {
+      projectId: projectId ?? wp.projectId ?? null,
+      runId: wp.runId ?? null,
+      checkpointId: wp.checkpointId ?? wp.threadId ?? null,
+      chapterId: extra.chapterId ?? null,
+      sceneId: extra.sceneId ?? null,
+      step
+    }
+  }
+
   async rewriteSceneForConsistency(
     projectId: any,
     sceneIndex: any,
@@ -235,6 +252,12 @@ export class ConsistencyService {
 
     const fixContract = `${storyContract}\n\nCONTINUITY FIX (mandatory): rewrite this scene to resolve the following contradictions while keeping the scene's events, outcome and length the same:\n${instruction}`
 
+    const previous = this.writtenScenes.value[sceneIndex] || {}
+    const sceneIdentity = {
+      chapterId: (scene.chapterId ?? previous.chapterId ?? null) as string | number | null,
+      sceneId: (scene.id ?? scene.subsectionId ?? previous.subsectionId ?? null) as
+        string | number | null
+    }
     const result = await this.writer.writeSceneStructured({
       sceneBrief: scene,
       storyArc,
@@ -242,10 +265,10 @@ export class ConsistencyService {
       storyBible: storyBibleDocs,
       embeddingContext,
       storyContract: fixContract,
-      existingEntitiesJson
+      existingEntitiesJson,
+      ledger: this.aiLedger(projectId, 'consistency-rewrite', sceneIdentity)
     })
     const fullProse = result.prose
-    const previous = this.writtenScenes.value[sceneIndex] || {}
     const rewrittenFacts = (result.structured as { keyFacts?: unknown } | undefined)?.keyFacts
     this.writtenScenes.value[sceneIndex] = {
       // Kept through the rewrite (§35): without `chapterId` and `keyFacts` the
@@ -261,7 +284,11 @@ export class ConsistencyService {
       prose: fullProse,
       // Reuses the summary the writer already returned; only costs a separate
       // LLM call when the model omitted it.
-      summary: await computeSummary(fullProse, result.structured),
+      summary: await computeSummary(
+        fullProse,
+        result.structured,
+        this.aiLedger(projectId, 'scene-summary', sceneIdentity)
+      ),
       characters: scene.characters || scene.charactersPresent || [],
       location: scene.location || '',
       sceneNumber: scene.sceneNumber,
@@ -319,7 +346,8 @@ export class ConsistencyService {
         locations,
         sceneProse: written,
         synopsis: '',
-        ledger: buildFactLedger(this.spineArray.value, this.writtenScenes.value)
+        ledger: buildFactLedger(this.spineArray.value, this.writtenScenes.value),
+        aiLedger: this.aiLedger(this.writeParams.value?.projectId ?? null, 'consistency-audit')
       })
       const issueCount =
         (report.characterIssues?.length || 0) + (report.locationIssues?.length || 0)
@@ -360,7 +388,8 @@ export class ConsistencyService {
         locations,
         sceneProse: written,
         synopsis: '',
-        ledger: buildFactLedger(this.spineArray.value, written)
+        ledger: buildFactLedger(this.spineArray.value, written),
+        aiLedger: this.aiLedger(projectId, 'consistency-audit')
       })
       this.consistencyReport.value = report
     }
@@ -432,7 +461,8 @@ ${foundIssues} continuity issue${foundIssues === 1 ? '' : 's'} found. Fixing con
           locations: scope.locations,
           sceneProse: rechecked,
           synopsis: '',
-          ledger: buildFactLedger(this.spineArray.value, rechecked)
+          ledger: buildFactLedger(this.spineArray.value, rechecked),
+          aiLedger: this.aiLedger(projectId, `consistency-recheck-${round + 1}`)
         })
         this.consistencyReport.value = recheck
         if ((recheck.characterIssues?.length || 0) + (recheck.locationIssues?.length || 0) === 0)

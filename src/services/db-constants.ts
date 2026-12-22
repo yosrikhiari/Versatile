@@ -39,6 +39,7 @@ export const TABLES = {
   WRITING_RULE_PACKS: 'writingRulePacks',
   WRITING_RULES: 'writingRules',
   VOICE_EXAMPLES: 'voiceExamples',
+  VOICE_EVAL_RECORDS: 'voiceEvalRecords',
   PROJECT_BLURBS: 'projectBlurbs',
   PROJECT_COVERS: 'projectCovers',
   COMPILE_EDITIONS: 'compileEditions',

@@ -113,6 +113,13 @@ import {
   resolveSceneConflicts
 } from './generation/runMechanics'
 import { stripHtmlTags } from '../utils/textUtils'
+import {
+  appendRunLifecycleEvent,
+  type RunLifecycleEvent,
+  type RunLifecycleStep,
+  type RunLedgerIdentity
+} from '../services/generation/runLedger'
+import type { GenerationCallRecord, PauseReason } from '../types/writingQuality'
 
 const MAX_REJECTED_PATTERNS = 5
 
@@ -179,6 +186,8 @@ export function useVolumeStoryGenerator() {
   // of driving the delegator's phase machine.
   const isContinuing = ref(false)
   const continuationReport = ref<any | null>(null)
+  let activeContinuationLabel = 'Continuation'
+  let activeContinuationIdentity: RunLedgerIdentity | null = null
 
   async function persistCritiqueEval(entry: any, pid: any, sceneTitle: any, subsectionId?: string) {
     if (!pid || !entry || entry.score == null) return
@@ -293,6 +302,11 @@ export function useVolumeStoryGenerator() {
       // `resumeGeneration` path available as a fallback.
       const pid = writeParams.value?.projectId
       if (pid) commitService.persistCheckpoint(pid)
+      void recordRunLifecycle('run-pause', 'paused', {
+        projectId: pid,
+        pauseReason: pauseReason.value,
+        meta: { detail: pauseDetail.value }
+      })
       if (currentTaskId) {
         actLog.appendThought(currentTaskId, 0, '\n? Generation paused by user.\n')
       }
@@ -342,6 +356,73 @@ export function useVolumeStoryGenerator() {
   const generationCheckpointId = ref<string | null>(null)
   const generationSpanIds: Record<string, any> = {}
   let currentTaskId: any = null
+
+  /**
+   * Project/run/checkpoint identity for every generation call and lifecycle row
+   * emitted by this run. `writeParams` carries the active (resumed or
+   * continuation) identity; the refs are the fallback.
+   */
+  function currentRunLedger(projectId?: string | number | null): RunLedgerIdentity {
+    const wp = writeParams.value || {}
+    const runId =
+      generationRunId.value ?? generationTraceId.value ?? wp.runId ?? generationTraceId ?? null
+    const checkpointId =
+      generationCheckpointId.value ??
+      generationRunId.value ??
+      generationTraceId.value ??
+      wp.checkpointId ??
+      wp.threadId ??
+      runId
+    return {
+      projectId: projectId ?? wp.projectId ?? null,
+      runId,
+      checkpointId: checkpointId ?? null
+    }
+  }
+
+  /** Best-effort run-controller lifecycle record for the ledger (P1.3). */
+  let lifecycleFailureRunId: string | null = null
+  function recordRunLifecycle(
+    step: RunLifecycleStep,
+    status: GenerationCallRecord['status'],
+    options: {
+      projectId?: string | number | null
+      pauseReason?: PauseReason | null
+      error?: string | null
+      meta?: Record<string, unknown>
+      identity?: RunLedgerIdentity
+    } = {}
+  ) {
+    const identity = options.identity ?? currentRunLedger(options.projectId)
+    if (step === 'run-start' || step === 'run-resume' || step === 'continuation-start') {
+      lifecycleFailureRunId = null
+    }
+    const event: RunLifecycleEvent = {
+      identity,
+      step,
+      status,
+      pauseReason: options.pauseReason ?? null,
+      error: options.error ?? null,
+      meta: options.meta
+    }
+    return appendRunLifecycleEvent(event)
+  }
+
+  /** A failing run can pass through two catches; the ledger gets one failure row. */
+  function recordRunFailureOnce(
+    err: unknown,
+    projectId: string | number | null | undefined,
+    pauseReason: PauseReason | null
+  ) {
+    const key = currentRunLedger(projectId).runId ?? String(projectId ?? 'run')
+    if (lifecycleFailureRunId === key) return
+    lifecycleFailureRunId = key
+    void recordRunLifecycle('run-fail', isAbortError(err) ? 'cancelled' : 'failed', {
+      projectId,
+      pauseReason,
+      error: err instanceof Error ? err.message : String(err)
+    })
+  }
 
   const director = useStoryDirector()
   const bootstrapper = useEntityBootstrapper()
@@ -502,19 +583,41 @@ export function useVolumeStoryGenerator() {
         `${progressNote} Everything written so far is saved; use Continue drafting to finish the rest.`
       )
     }
-    return (err?.message || 'Generation failed during initial phases') + progressNote
+    const raw = err?.message || 'Generation failed during initial phases'
+    const lower = String(raw).toLowerCase()
+    if (lower.includes('ollama gpu error') || lower.includes('cuda') || lower.includes('ptx jit')) {
+      return (
+        `${raw}\n\nThe local model could not run on your GPU.${progressNote} ` +
+        `Retry the scene, or set the Writer role to CPU in Settings > AI Providers (or start Ollama with OLLAMA_INTEL_GPU=1).`
+      )
+    }
+    if (
+      lower.includes('fetch failed') ||
+      lower.includes('econn') ||
+      lower.includes('network') ||
+      lower.includes('timeout') ||
+      /\b(?:http|status|error)\D{0,4}5\d{2}\b/.test(lower) ||
+      /\b5\d{2}\b/.test(lower)
+    ) {
+      return (
+        `${raw}\n\n${progressNote ? `${progressNote.trim()} ` : ''}` +
+        `Completed scenes stay saved. Check that the AI provider is running, then retry the scene.`
+      )
+    }
+    return raw + progressNote
   }
-  function classifyPauseReason(err: any): import('../types/writingQuality').PauseReason {
+  function classifyPauseReason(err: unknown): PauseReason {
     if (!err) return 'unknown'
-    const msg = String(err?.message || err || '').toLowerCase()
-    const name = String(err?.name || '').toLowerCase()
+    const detail = err as { message?: unknown; name?: unknown; status?: number } | null
+    const msg = String(detail?.message || err || '').toLowerCase()
+    const name = String(detail?.name || '').toLowerCase()
     if (
       name === 'sessionbudgetexceedederror' ||
       msg.includes('budget exceeded') ||
       msg.includes('budget limit')
     )
       return 'budget_limit'
-    if (msg.includes('rate limit') || msg.includes('429') || err?.status === 429)
+    if (msg.includes('rate limit') || msg.includes('429') || detail?.status === 429)
       return 'rate_limit'
     if (
       msg.includes('context limit') ||
@@ -526,11 +629,15 @@ export function useVolumeStoryGenerator() {
     if (msg.includes('guardrail') || msg.includes('blocked by guardrail')) return 'guardrail_block'
     if (
       msg.includes('provider') ||
+      msg.includes('ollama') ||
+      msg.includes('cuda') ||
+      msg.includes('ptx jit') ||
       msg.includes('api key') ||
       msg.includes('network') ||
       msg.includes('fetch failed') ||
       msg.includes('econn') ||
-      msg.includes('timeout')
+      msg.includes('timeout') ||
+      /\b(?:http|status|error)\D{0,4}5\d{2}\b/.test(msg)
     )
       return 'provider_error'
     return 'unknown'
@@ -561,6 +668,8 @@ export function useVolumeStoryGenerator() {
     makeInitialGenState,
     runCreatedSectionIds,
     generationTraceId,
+    generationRunId,
+    generationCheckpointId,
     getPauseState: () => ({ reason: pauseReason.value, detail: pauseDetail.value }),
     runHealth: () => runHealth
   })
@@ -664,6 +773,9 @@ export function useVolumeStoryGenerator() {
     if (!existingRun || !existingRun.state) return { resumed: false, reason: 'no-checkpoint' }
 
     const state = existingRun.state
+    const previousPauseReason: PauseReason | null = (state.pauseReason ??
+      existingRun.pauseReason ??
+      null) as PauseReason | null
     const plan = Array.isArray(state.scenePlan) ? state.scenePlan : []
     const chapters = Array.isArray(state.chapterPlan) ? state.chapterPlan : []
     if (plan.length === 0 || chapters.length === 0) {
@@ -827,6 +939,15 @@ export function useVolumeStoryGenerator() {
     // (as this did) has no route — it threw before the first scene, and the
     // panel's catch swallowed it, so Resume appeared to do nothing at all.
     delegatorApi.restorePhase('writing', 'resumed from checkpoint')
+    void recordRunLifecycle('run-resume', 'resumed', {
+      projectId,
+      meta: {
+        mode: 'checkpoint',
+        fromIndex: resumeIndex,
+        total: plan.length,
+        previousPauseReason
+      }
+    })
     try {
       if (settings.orchestrator === 'langgraph') {
         await runStageWithHeartbeat(
@@ -857,11 +978,16 @@ export function useVolumeStoryGenerator() {
       if (isAbortError(err)) {
         releaseActiveRunLock()
       } else {
-        pauseReason.value = pauseReason.value ?? 'provider_error'
+        pauseReason.value = pauseReason.value ?? classifyPauseReason(err)
         pauseDetail.value = pauseDetail.value ?? (err?.message || 'Resume failed')
         await commitService.persistCheckpoint(projectId)
         releaseActiveRunLock()
       }
+      void recordRunLifecycle('run-fail', isAbortError(err) ? 'cancelled' : 'failed', {
+        projectId,
+        pauseReason: pauseReason.value,
+        error: err?.message || 'Resume failed'
+      })
       await delegatorApi
         .dispatch('ERROR', { error: err, message: err.message || 'Resume failed' })
         .catch(() => {})
@@ -958,6 +1084,10 @@ export function useVolumeStoryGenerator() {
       genre,
       tone,
       wordTarget
+    })
+    void recordRunLifecycle('run-start', 'started', {
+      projectId,
+      meta: { kind: 'story-generation', auto: !!auto }
     })
 
     // One-click mode: run every phase to completion with no human gates
@@ -1074,6 +1204,7 @@ export function useVolumeStoryGenerator() {
             projectId,
             volumeId: vId,
             scope: castScope,
+            ledger: currentRunLedger(projectId),
             // Forwarded, not decorative: the watchdog's abort is the only thing
             // that frees the Ollama slot the Story Network stage queues for next.
             signal: stageSignal,
@@ -1128,7 +1259,8 @@ export function useVolumeStoryGenerator() {
               // The opening weave describes the story's starting state — it runs
               // before a word of prose exists — so its claims open at chapter 1.
               atChapter: 1,
-              runId: generationTraceId.value || null,
+              runId: currentRunLedger(projectId).runId,
+              checkpointId: currentRunLedger(projectId).checkpointId,
               volumeId: vId,
               // Lay the base once. A project that already has a network keeps
               // it; from here it grows chapter by chapter as scenes commit,
@@ -1213,6 +1345,7 @@ export function useVolumeStoryGenerator() {
             evidence: updatedEvidence,
             research,
             signal: stageSignal,
+            ledger: { ...currentRunLedger(projectId), step: 'plan-story-structure' },
             // Thread catalog for per-scene threadIds (omitted → director
             // plans without thread links, as before).
             plotThreads: storyBibleStore.plotThreads as any[],
@@ -1245,6 +1378,7 @@ export function useVolumeStoryGenerator() {
                   chapters: skeleton,
                   storyArc: arc,
                   scope: castScope,
+                  ledger: currentRunLedger(projectId),
                   signal: stageSignal,
                   onPartialData: (type: any, name: any) => {
                     heartbeat(name)
@@ -1376,7 +1510,8 @@ export function useVolumeStoryGenerator() {
                 // Still the opening state: the cast grew, but these are the
                 // relationships the story STARTS with, not ones that develop.
                 atChapter: 1,
-                runId: generationTraceId.value || null,
+                runId: currentRunLedger(projectId).runId,
+                checkpointId: currentRunLedger(projectId).checkpointId,
                 volumeId: vId,
                 onProgress: () => heartbeat()
               }),
@@ -1477,6 +1612,7 @@ export function useVolumeStoryGenerator() {
       error.value = describeRunFailure(err)
       pauseReason.value = classifyPauseReason(err)
       pauseDetail.value = err?.message || String(err)
+      recordRunFailureOnce(err, projectId, pauseReason.value)
       if (activeStage) {
         await updateGenRunStage(projectId, activeStage, {
           status: 'failed',
@@ -1798,7 +1934,8 @@ export function useVolumeStoryGenerator() {
                 detail: `${done}/${total} chapter spine entries`
               })
             },
-            stageSignal
+            stageSignal,
+            { ...currentRunLedger(projectId), step: 'spine-entry' }
           ),
         undefined,
         abort.signal()
@@ -1903,6 +2040,7 @@ export function useVolumeStoryGenerator() {
       pauseReason.value = isAbortError(err) ? (pauseReason.value ?? null) : classifyPauseReason(err)
       pauseDetail.value = isAbortError(err) ? pauseDetail.value : err?.message || String(err)
       await commitService.persistCheckpoint(projectId)
+      if (!isAbortError(err)) recordRunFailureOnce(err, projectId, pauseReason.value)
       if (currentTaskId) actLog.failTask(currentTaskId, error.value)
       await delegatorApi.dispatch('ERROR', { error: err, message: error.value }).catch(() => {})
       if (!isAbortError(err)) releaseActiveRunLock()
@@ -1956,6 +2094,11 @@ export function useVolumeStoryGenerator() {
           5,
           researchRagOptions()
         )
+        const repairLedger = {
+          ...currentRunLedger(projectId),
+          chapterId: (scene.chapterId ?? scene.sectionId ?? null) as string | number | null,
+          sceneId: (scene.id ?? sub.id ?? null) as string | number | null
+        }
         const result = await (writer.writeSceneStructured as any)({
           sceneBrief: scene,
           storyArc,
@@ -1963,7 +2106,8 @@ export function useVolumeStoryGenerator() {
           storyBible: storyBibleDocs,
           embeddingContext,
           storyContract,
-          existingEntitiesJson
+          existingEntitiesJson,
+          ledger: { ...repairLedger, step: 'repair-scene' }
         })
         const fullProse = result.prose
         if (fullProse && fullProse.trim()) {
@@ -1979,7 +2123,10 @@ export function useVolumeStoryGenerator() {
           const rebuilt = {
             title: scene.title || `Scene ${scene.sceneNumber}`,
             prose: fullProse,
-            summary: await computeSummary(fullProse, result.structured),
+            summary: await computeSummary(fullProse, result.structured, {
+              ...repairLedger,
+              step: 'scene-summary'
+            }),
             characters: scene.characters || scene.charactersPresent || [],
             location: scene.location || '',
             sceneNumber: scene.sceneNumber,
@@ -2299,6 +2446,13 @@ export function useVolumeStoryGenerator() {
     actLog.completeTask(currentTaskId)
 
     // Run finished cleanly — drop the crash-recovery checkpoint
+    void recordRunLifecycle('run-end', 'succeeded', {
+      projectId,
+      meta: {
+        written: written().length,
+        total: scenePlan.value.length || written().length
+      }
+    })
     await clearGenRun(projectId)
     releaseActiveRunLock()
     clearPauseState()
@@ -2448,6 +2602,11 @@ export function useVolumeStoryGenerator() {
     releaseActiveRunLock()
     const pid = writeParams.value?.projectId
     if (pid) void commitService.persistCheckpoint(pid).catch(() => {})
+    void recordRunLifecycle('run-stop', 'cancelled', {
+      projectId: pid,
+      pauseReason: 'user_pause',
+      meta: { detail: pauseDetail.value }
+    })
     if (currentTaskId) {
       actLog.appendThought(currentTaskId, 0, '\n⏹ Generation stopped by user.\n')
     }
@@ -2495,6 +2654,10 @@ export function useVolumeStoryGenerator() {
     // `paused` would have no route.
     await advance('RESUMED')
     progress.statusText = 'Resuming…'
+    void recordRunLifecycle('run-resume', 'resumed', {
+      projectId: writeParams.value?.projectId,
+      meta: { mode: 'in-memory' }
+    })
     if (currentTaskId) {
       actLog.appendThought(currentTaskId, 0, '\n▶ Generation continued by user.\n')
     }
@@ -2572,6 +2735,11 @@ export function useVolumeStoryGenerator() {
       progress.sceneLabel = target.title
 
       try {
+        const sceneLedger = {
+          ...currentRunLedger(projectId),
+          chapterId: (target.sectionId ?? null) as string | number | null,
+          sceneId: (target.subsectionId ?? null) as string | number | null
+        }
         const { chosenProse, chosenStructured } = await writeSceneWithGate({
           scene,
           sceneIndex: target.index,
@@ -2592,7 +2760,8 @@ export function useVolumeStoryGenerator() {
           ]
             .filter(Boolean)
             .join('\n\n'),
-          emitChunk: stream.emitChunk
+          emitChunk: stream.emitChunk,
+          ledger: { ...sceneLedger, step: 'write-continuation' }
         })
 
         const prose = chosenProse
@@ -2623,7 +2792,10 @@ export function useVolumeStoryGenerator() {
         target.prose = prose
         target.wordCount = wordCount
 
-        const summary = await computeSummary(prose, chosenStructured)
+        const summary = await computeSummary(prose, chosenStructured, {
+          ...sceneLedger,
+          step: 'scene-summary'
+        })
         // The next scene is shown this summary, not this scene's prose (§48).
         target.summary = summary
         writtenScenes.value[target.index] = {
@@ -2646,10 +2818,12 @@ export function useVolumeStoryGenerator() {
       } catch (err: any) {
         stream.abandon()
         actLog.updatePhase(currentTaskId, scenePhase, { status: 'failed' })
+        if (!report.error) report.error = err?.message || String(err)
         if (isFatalRunError(err)) {
           // Budget spent or user stopped: every remaining scene would fail the
           // same way. Report where it got to instead of grinding through them.
           report.stoppedBy = describeRunFailure(err)
+          report.pauseReason = isAbortError(err) ? 'user_pause' : classifyPauseReason(err)
           return report
         }
         console.warn('[useVolumeStoryGenerator] continuation scene failed:', target.title, err)
@@ -2664,6 +2838,7 @@ export function useVolumeStoryGenerator() {
           report.stoppedBy =
             `the first ${consecutiveFailures} scenes all failed to produce prose ` +
             `(${err.message || 'unknown error'}). Nothing was written, so no work is lost.`
+          report.pauseReason = classifyPauseReason(err)
           return report
         }
       }
@@ -2695,7 +2870,32 @@ export function useVolumeStoryGenerator() {
     // Continuation reuses the one-click quality gate — an author asking for more
     // prose wants it held to the same bar as the first pass.
     autoMode.value = true
+    // A continuation is a new operation on the manuscript, so it gets its own
+    // run/checkpoint identity instead of inheriting the last full run's. Every
+    // writer/critic/summary call made below reconciles to this identity.
+    const continuationRunId = `cont-gen-${projectId}-${Date.now()}`
+    generationTraceId.value = continuationRunId
+    generationRunId.value = continuationRunId
+    generationCheckpointId.value = continuationRunId
+    writeParams.value = {
+      ...(writeParams.value || {}),
+      projectId,
+      runId: continuationRunId,
+      checkpointId: continuationRunId,
+      threadId: continuationRunId
+    }
+    activeContinuationLabel = label
+    activeContinuationIdentity = {
+      projectId,
+      runId: continuationRunId,
+      checkpointId: continuationRunId
+    }
     currentTaskId = actLog.addTask({ name: label, type: 'generation' })
+    void recordRunLifecycle('continuation-start', 'started', {
+      projectId,
+      identity: activeContinuationIdentity,
+      meta: { label, sceneCount }
+    })
     progress.current = 0
     progress.total = sceneCount
     // A long scene is written in sections, each with its own writer call and
@@ -2707,11 +2907,37 @@ export function useVolumeStoryGenerator() {
     return useStoryDocuments().getStoryDocumentContext(projectId)
   }
 
+  function recordContinuationFailure(err: unknown) {
+    if (!activeContinuationIdentity) return
+    void recordRunLifecycle('continuation-end', isAbortError(err) ? 'cancelled' : 'failed', {
+      identity: activeContinuationIdentity,
+      pauseReason: isAbortError(err) ? 'user_pause' : classifyPauseReason(err),
+      error: err instanceof Error ? err.message : String(err),
+      meta: { label: activeContinuationLabel }
+    })
+    activeContinuationIdentity = null
+  }
+
   function endContinuation(report: any) {
     continuationReport.value = report
     isContinuing.value = false
     isCancelling.value = false
     releaseActiveRunLock()
+    if (activeContinuationIdentity) {
+      void recordRunLifecycle('continuation-end', report?.stoppedBy ? 'cancelled' : 'succeeded', {
+        identity: activeContinuationIdentity,
+        pauseReason: report?.pauseReason ?? null,
+        error: report?.stoppedBy || report?.error || null,
+        meta: {
+          label: activeContinuationLabel,
+          written: report?.written ?? 0,
+          failed: report?.failed ?? 0,
+          words: report?.words ?? 0,
+          remaining: report?.remaining ?? 0
+        }
+      })
+      activeContinuationIdentity = null
+    }
     progress.statusText = report?.stoppedBy
       ? `Stopped — ${describeReport(report)}`
       : `Done — ${describeReport(report)}`
@@ -2765,6 +2991,7 @@ export function useVolumeStoryGenerator() {
       error.value = describeRunFailure(err)
       isContinuing.value = false
       releaseActiveRunLock()
+      recordContinuationFailure(err)
       throw err
     }
   }
@@ -2831,6 +3058,8 @@ export function useVolumeStoryGenerator() {
     } catch (err) {
       error.value = describeRunFailure(err as Error)
       isContinuing.value = false
+      releaseActiveRunLock()
+      recordContinuationFailure(err)
       throw err
     }
   }
@@ -2872,6 +3101,7 @@ export function useVolumeStoryGenerator() {
       error.value = describeRunFailure(err)
       isContinuing.value = false
       releaseActiveRunLock()
+      recordContinuationFailure(err)
       throw err
     }
   }
@@ -2947,6 +3177,7 @@ export function useVolumeStoryGenerator() {
             evidence,
             research: null,
             signal: stageSignal,
+            ledger: { ...currentRunLedger(projectId), step: 'plan-story-structure' },
             // Same thread catalog as the main planning path.
             plotThreads: storyBibleStore.plotThreads as any[],
             onPartialData: (_t: any, name: any) => {
@@ -3018,6 +3249,7 @@ export function useVolumeStoryGenerator() {
       error.value = describeRunFailure(err)
       isContinuing.value = false
       releaseActiveRunLock()
+      recordContinuationFailure(err)
       throw err
     }
   }
@@ -3073,6 +3305,7 @@ export function useVolumeStoryGenerator() {
       error.value = describeRunFailure(err)
       isContinuing.value = false
       releaseActiveRunLock()
+      recordContinuationFailure(err)
       throw err
     }
   }

@@ -28,7 +28,7 @@ import type {
  *
  * These tests lock the public contract shape before implementations exist.
  * Most cases are TODO until the corresponding phase implements them.
- * Plan: planning/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md (P0.4)
+ * Original plan: planning/Done/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md (P0.4)
  */
 
 describe('writingQuality contracts (P0.4)', () => {

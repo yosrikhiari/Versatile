@@ -917,7 +917,8 @@ async function requestTitleRepairs({
   usedTitles,
   systemPrompt,
   sessionBudget,
-  signal
+  signal,
+  ledger
 }: {
   repairs: Array<{ index: number; requiredForm: string }>
   assembled: Array<{ chapterNumber: number; title: string; raw: any }>
@@ -925,6 +926,14 @@ async function requestTitleRepairs({
   systemPrompt: any
   sessionBudget?: SessionBudget | null
   signal?: AbortSignal
+  ledger?: {
+    projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
 }): Promise<Map<number, string>> {
   const applied = new Map<number, string>()
   const taken = new Set(
@@ -958,7 +967,8 @@ Return ONLY JSON: { "titles": [ { "chapterNumber": 0, "title": "" } ] }`
     idleTimeout: PLAN_IDLE_TIMEOUT_MS,
     firstTokenTimeout: PLAN_FIRST_TOKEN_TIMEOUT_MS,
     sessionBudget,
-    signal
+    signal,
+    ledger
   }).catch((err) => {
     // A failed repair leaves the original title standing, which is a worse
     // title, not a broken plan. Only a cancelled run travels up.
@@ -1049,7 +1059,7 @@ async function planChunked({
   sessionBudget,
   signal,
   plotThreads,
-  ledger: _ledger
+  ledger
 }: {
   goal: any
   systemPrompt: any
@@ -1073,6 +1083,19 @@ async function planChunked({
   // Scene planning may run against different evidence than the skeleton did —
   // see the `onSkeletonReady` hook below.
   let activeSystemPrompt = systemPrompt
+
+  // Every nested planning call belongs to the same run/checkpoint as the
+  // structure stage. Each call gets its own step so the ledger can tell a
+  // skeleton batch apart from a title repair or a scene re-plan, and chapter
+  // calls carry the chapter number (sections do not exist yet).
+  const ledgerFor = (step: string, chapterId?: string | number | null) => ({
+    projectId: ledger?.projectId ?? null,
+    runId: ledger?.runId ?? null,
+    checkpointId: ledger?.checkpointId ?? null,
+    chapterId: chapterId ?? ledger?.chapterId ?? null,
+    sceneId: ledger?.sceneId ?? null,
+    step
+  })
 
   // 1) Chapter skeleton — in batches of SKELETON_BATCH_SIZE
   const chapters: any[] = []
@@ -1147,6 +1170,7 @@ async function planChunked({
       role: 'utility',
       sessionBudget,
       signal,
+      ledger: ledgerFor('plan-chapter-skeleton'),
       // Heartbeat on every token chunk so the stage watchdog knows streaming is alive
       onToken: (_chunk, _full) => {
         try {
@@ -1206,7 +1230,8 @@ async function planChunked({
         usedTitles,
         systemPrompt: activeSystemPrompt,
         sessionBudget,
-        signal
+        signal,
+        ledger: ledgerFor('plan-title-repair')
       })
       for (const [index, title] of replacements) assembled[index].title = title
       // Whatever the repair could not fix is still a violation; record it rather
@@ -1283,7 +1308,8 @@ Return ONLY JSON, no markdown:
       schemaName: 'chapter_fix',
       role: 'utility',
       sessionBudget,
-      signal
+      signal,
+      ledger: ledgerFor('plan-chapter-fix', index + 1)
     }).catch((err) => {
       rethrowIfFatal(err)
       console.warn(`[StoryDirector] chapter re-plan for ${index + 1} failed:`, err)
@@ -1413,6 +1439,7 @@ Return ONLY JSON with EXACTLY ${S} scenes, no markdown:
       role: 'utility',
       sessionBudget,
       signal,
+      ledger: ledgerFor('plan-chapter-scenes', i + 1),
       // Heartbeat on every token chunk so the stage watchdog knows streaming is alive
       onToken: (_chunk, _full) => {
         try {
@@ -1482,7 +1509,8 @@ Return ONLY JSON with EXACTLY ${S} scenes, no markdown:
         schemaName: 'chapter_scenes',
         role: 'utility',
         sessionBudget,
-        signal
+        signal,
+        ledger: ledgerFor('plan-chapter-scenes-retry', index + 1)
       }).catch((err) => {
         rethrowIfFatal(err)
         console.warn(`[StoryDirector] scene re-plan for chapter ${index + 1} failed:`, err)

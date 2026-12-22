@@ -115,3 +115,9 @@ vite-dev.log
 
 # Python bytecode (tools/*)
 __pycache__/
+
+# Local operator probes / temporary Playwright configs and reports
+*.tmp.mjs
+playwright.*.tmp.config.mjs
+playwright-report/
+blob-report/

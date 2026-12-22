@@ -6,7 +6,7 @@
  * providers. They are intentionally small, serializable, and free of runtime
  * dependencies to avoid import cycles.
  *
- * Plan: planning/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md
+ * Original plan: planning/Done/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md
  */
 
 // ---------------------------------------------------------------------------

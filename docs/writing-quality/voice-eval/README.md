@@ -1,8 +1,10 @@
 # Voice Eval Fixtures & Rubric (P0.5)
 
-**Plan:** `planning/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md` (P0.5, Q6)  
-**Date:** 2026-11-29  
-**Status:** Design-spike artifact; no runtime eval harness yet.
+**Original plan:** `planning/Done/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md` (P0.5, Q6)
+
+**Date:** 2026-11-29 (operator entry point and durable records added 2026-12-22)
+
+**Status:** Fixture and rubric design complete; P2.7 reproducible voice-eval records implemented. The harness creates records with fixtures, prompt/rule revisions, model/settings, outputs, deterministic findings, unknowns and optional de-identified human judgments. Records are stored locally in Dexie `voiceEvalRecords` (v63, local-only) or exported as JSON/Markdown via the operator CLI.
 
 ## Purpose
 
@@ -51,3 +53,30 @@ Provide ethics-compliant fixtures and scoring artifacts for the future `VoiceEva
 - Rubric has no authorship-detection criterion.
 - A/B checklist requires opt-in, blind presentation, and small sample.
 - Exclusion rules block real-user/private/copyright-unclear data.
+
+## Reproducible records and operator entry point (P2.7)
+
+Code: `src/services/voiceEvalHarness.ts` (pure `runVoiceEval`), `src/services/voiceEvalOperator.ts` (fixture loader, operator run builder, validation, read-back/export), `src/services/voiceEvalStore.ts` (Dexie v63 local-only `voiceEvalRecords`), and `tools/voice-eval/run.mjs`.
+
+```bash
+# Run deterministic eval over fixtures + draft outputs and save a record
+npm run voice-eval -- run \
+  --fixtures docs/writing-quality/voice-eval/fixtures.synthetic.jsonl \
+  --drafts path/to/drafts.json --rules path/to/rules.json \
+  --provider ollama --model qwen3:8b --out reports/voice-eval/record.json
+
+# Reopen a saved record (summary; add --json for canonical JSON)
+npm run voice-eval -- open reports/voice-eval/record.json
+
+# Export a read-back record as JSON or Markdown
+npm run voice-eval -- export reports/voice-eval/record.json --format md
+
+# Optional human labels: opt-in + de-identified file only
+# { "optIn": true, "deidentified": true, "manualLabels": { "sample-id": "better" } }
+```
+
+- **Drafts file:** JSON array (or `{ "drafts": [...] }`) of `{ fixtureId, condition?, label?, text, provider?, model?, settings? }`. Each `fixtureId` must exist in the loaded fixtures.
+- **Rules file:** `{ packs, rules, examples? }` using the P2.1 rule-pack shape; pass `--rules` to produce deterministic findings. Without rules, findings are empty and the record says so.
+- **Record fields:** `fixtures`, `revisions` (`fixtureRevision`, `promptRevision`, `ruleRevision`, `rubricVersion`; `null` when not supplied), `modelSettings` (`provider`, `model`, `settings`; `null` when unknown), `outputs` (full text + deterministic hash + word count), `samples` (deterministic/advisory/unknown finding keys), `summary`, optional `manualLabels`/`humanJudgments`, and `unknowns` listing missing metadata/unrun advisory judges.
+- **No authorship scoring or quality gate:** validation rejects forbidden verdict keys; exported Markdown states the diagnostic-only scope. Ties/unknowns are preserved and never forced to a winner.
+- **Unknowns remain unknown:** missing model/provider, settings, revisions and unrun LLM-judge rules are recorded as `null`/`unknowns`, not fabricated zeroes or guessed values.
