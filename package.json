@@ -87,7 +87,7 @@
     "vue": "^3.4.0",
     "vue-router": "^5.3.1",
     "vuedraggable": "^4.1.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "lint-staged": {
     "*.{js,ts,vue,css}": "prettier --write",
