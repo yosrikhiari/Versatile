@@ -70,6 +70,12 @@ export const NAV_GROUPS: NavGroup[] = [
         panel: 'writing-rules',
         icon: 'shield-check',
         keywords: ['rules', 'style', 'constraints', 'expression', 'preview', 'voice', 'quality']
+      },
+      {
+        label: 'Evidence',
+        panel: 'evidence',
+        icon: 'clipboard-list',
+        keywords: ['findings', 'analysis', 'provenance', 'source', 'book', 'evidence']
       }
     ]
   },

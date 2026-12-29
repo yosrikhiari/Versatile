@@ -1,4 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { db } from '@/services/db-core'
+import { createProject } from '@/services/db-projects'
+import {
+  createEvidenceLedger,
+  listEvidenceFindings,
+  recordEvidenceFinding,
+  resolveProvenance
+} from '@/services/analysisEvidence'
+import { applyPromote, previewPromote } from '@/services/promoteActionService'
 import type {
   CompiledRuleSet,
   EvidenceFinding,
@@ -139,15 +148,108 @@ describe('RetrievalInspector (P3/P4 contract)', () => {
 })
 
 describe('EvidenceLedger (P3 contract)', () => {
-  it.todo('records findings with evidenceStatus and provenance refs')
-  it.todo('lists findings by project without losing unresolved/inferred labels')
-  it.todo('resolveProvenance returns explicit unknown/inferred state, never silent drop')
+  it('records findings with evidenceStatus and provenance refs', async () => {
+    const projectId = `contract-evidence-${Date.now()}`
+    const finding = await createEvidenceLedger().recordFinding({
+      projectId,
+      runId: 'run-contract',
+      kind: 'style_drift',
+      summary: 'Voice drift detected',
+      evidenceStatus: 'inferred',
+      provenance: [{ sourceKind: 'unknown', projectId, inferred: true }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    })
+    expect(finding.id).toBeTruthy()
+    expect(finding.evidenceStatus).toBe('unresolved')
+    expect(finding.provenance[0].sourceKind).toBe('unknown')
+  })
+
+  it('lists findings by project without losing unresolved/inferred labels', async () => {
+    const projectId = `contract-list-${Date.now()}`
+    await recordEvidenceFinding({
+      projectId,
+      kind: 'fact',
+      summary: 'Inferred claim',
+      evidenceStatus: 'inferred',
+      provenance: [{ sourceKind: 'unknown', projectId, inferred: true }]
+    })
+    await recordEvidenceFinding({
+      projectId,
+      kind: 'fact',
+      summary: 'Unresolved claim',
+      provenance: [{ sourceKind: 'unknown', projectId }]
+    })
+    const rows = await listEvidenceFindings(projectId)
+    expect(rows.map((r) => r.evidenceStatus).sort()).toEqual(['unresolved', 'unresolved'])
+  })
+
+  it('resolveProvenance returns explicit unknown/inferred state, never silent drop', async () => {
+    const unknown = await resolveProvenance({ sourceKind: 'unknown' })
+    expect(unknown.evidenceStatus).toBe('unresolved')
+    expect(unknown.sourceKind).toBe('unknown')
+    const inferred = await resolveProvenance({
+      sourceKind: 'book',
+      sourceId: 'missing-project',
+      inferred: true,
+      inferenceReason: 'model inference'
+    })
+    expect(['inferred', 'unresolved']).toContain(inferred.evidenceStatus)
+    expect(inferred.evidenceStatus).toBeTruthy()
+  })
 })
 
 describe('PromoteActionService (P3 contract)', () => {
-  it.todo('previewPromote creates a draft without mutating canonical targets')
-  it.todo('applyPromote is idempotent by applyKey and reports conflicts')
-  it.todo('blocks auto-apply when evidence is unresolved/inferred unless explicitly reviewed')
+  it('previewPromote creates a draft without mutating canonical targets', async () => {
+    const projectId = await createProject(`contract-promote-${Date.now()}`, 'Literary', '')
+    const before = await db.voiceExamples.count()
+    const draft = await previewPromote({
+      projectId,
+      sourceKind: 'analysis',
+      sourceId: 'finding-contract',
+      targetKind: 'style_candidate',
+      payload: { label: 'Terse', text: '"Go," she said.' },
+      provenance: [{ sourceKind: 'book', sourceId: projectId, projectId }]
+    })
+    expect(draft.status).toBe('draft')
+    expect(await db.voiceExamples.count()).toBe(before)
+  })
+
+  it('applyPromote is idempotent by applyKey and reports conflicts', async () => {
+    const projectId = await createProject(`contract-idem-${Date.now()}`, 'Literary', '')
+    const input = {
+      projectId,
+      sourceKind: 'analysis',
+      sourceId: 'finding-idem',
+      targetKind: 'kb_document' as const,
+      payload: { title: 'Motif notes', text: 'The map is both burden and promise.' },
+      provenance: [{ sourceKind: 'book' as const, sourceId: projectId, projectId }]
+    }
+    const first = await previewPromote(input)
+    const applied = await applyPromote(first)
+    expect(applied.status).toBe('applied')
+    const second = await previewPromote(input)
+    expect(second.applyKey).toBe(first.applyKey)
+    const again = await applyPromote(second)
+    expect(again.status).toBe('applied')
+    expect(again.appliedId).toBe(applied.appliedId)
+  })
+
+  it('blocks auto-apply when evidence is unresolved/inferred unless explicitly reviewed', async () => {
+    const projectId = await createProject(`contract-review-${Date.now()}`, 'Literary', '')
+    const draft = await previewPromote({
+      projectId,
+      sourceKind: 'analysis',
+      sourceId: 'finding-review',
+      targetKind: 'kb_document',
+      payload: { title: 'Inferred note', text: 'Unverified claim.' },
+      provenance: [{ sourceKind: 'unknown', projectId, inferred: true }]
+    })
+    const blocked = await applyPromote(draft)
+    expect(blocked.status).toBe('conflict')
+    const reviewed = await applyPromote(draft, { reviewed: true })
+    expect(reviewed.status).toBe('applied')
+  })
 })
 
 describe('GenerationCallLedger (P1 contract)', () => {

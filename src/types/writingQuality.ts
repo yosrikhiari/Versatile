@@ -47,6 +47,8 @@ export interface ProvenanceRef {
   inferred?: boolean
   /** Why the reference is inferred/unresolved. */
   inferenceReason?: string
+  /** Resolution state returned by resolveProvenance; never omitted when resolved. */
+  evidenceStatus?: EvidenceStatus
 }
 
 export type EvidenceStatus = 'resolved' | 'inferred' | 'unresolved'
@@ -224,6 +226,10 @@ export interface PromoteDraft {
   payload: Record<string, unknown>
   provenance: ProvenanceRef[]
   conflicts?: Array<{ reason: string; existingId?: string | number }>
+  /** Overall evidence state; unresolved/inferred requires explicit review before apply. */
+  evidenceStatus?: EvidenceStatus
+  /** Target row created/applied by applyPromote, for idempotent read-back. */
+  appliedId?: string | number | null
   createdAt: string
   updatedAt: string
 }

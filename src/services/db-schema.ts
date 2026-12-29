@@ -598,5 +598,18 @@ export const SCHEMA_VERSIONS = [
     stores: {
       voiceEvalRecords: 'id, projectId, createdAt, kind, suite, [projectId+createdAt]'
     }
+  },
+  // v64 (2026-12-29): analysis evidence runs/findings and promote drafts
+  // (local-only, P3). Findings keep explicit evidenceStatus + provenance refs;
+  // promote drafts are reviewed before any canonical write. Not synced.
+  {
+    version: 64,
+    stores: {
+      analysisRuns: '++id, projectId, runId, kind, status, createdAt, [projectId+createdAt]',
+      analysisFindings:
+        '++id, projectId, runId, kind, evidenceStatus, createdAt, updatedAt, [projectId+evidenceStatus], [projectId+runId], [projectId+createdAt]',
+      promoteDrafts:
+        'draftId, projectId, applyKey, targetKind, status, createdAt, updatedAt, [projectId+status], [projectId+applyKey]'
+    }
   }
 ]

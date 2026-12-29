@@ -369,6 +369,10 @@ function toggleWritingRules() {
   activePanelName.value = activePanelName.value === 'writing-rules' ? null : 'writing-rules'
 }
 
+function toggleEvidence() {
+  activePanelName.value = activePanelName.value === 'evidence' ? null : 'evidence'
+}
+
 function toggleStoryShape() {
   activePanelName.value = activePanelName.value === 'story-shape' ? null : 'story-shape'
 }
@@ -445,6 +449,7 @@ function handleSidebarNav(name) {
     research: toggleResearch,
     'voice-lab': toggleVoiceLab,
     'writing-rules': toggleWritingRules,
+    evidence: toggleEvidence,
     'story-shape': toggleStoryShape,
     consistency: toggleConsistency,
     'beta-reader': toggleBetaReader,
@@ -794,6 +799,13 @@ watch(
           class="tool-panel w-full lg:w-[460px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-y-auto shrink-0 scrollbar-thin"
         >
           <slot name="writing-rules"></slot>
+        </aside>
+        <aside
+          v-else-if="activePanelName === 'evidence' && !flowMode && !focusMode"
+          key="evidence"
+          class="tool-panel w-full lg:w-[720px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-hidden shrink-0"
+        >
+          <slot name="evidence"></slot>
         </aside>
         <aside
           v-else-if="activePanelName === 'whatif' && !flowMode && !focusMode"
