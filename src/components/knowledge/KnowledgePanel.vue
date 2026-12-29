@@ -36,6 +36,8 @@ const archiveFilter = ref('active')
 const registering = ref(false)
 const actionError = ref('')
 const actionMessage = ref('')
+const layoutWarnings = ref([])
+const parserPreset = ref('auto')
 const busyId = ref(null)
 const fileInput = ref(null)
 
@@ -59,6 +61,23 @@ const FILTERS = [
   { value: 'archived', label: 'Archived' },
   { value: 'all', label: 'All' }
 ]
+
+const PDF_PRESETS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'general', label: 'General' },
+  { value: 'academic', label: 'Academic' },
+  { value: 'plain', label: 'Plain' }
+]
+
+function setParserPreset(value) {
+  parserPreset.value = value
+}
+
+function jobLayoutWarnings(job) {
+  return Array.isArray(job?.meta?.layoutWarnings)
+    ? job.meta.layoutWarnings.filter((warning) => typeof warning === 'string' && warning)
+    : []
+}
 
 function meta(status) {
   return STATUS_META[status] || STATUS_META.queued
@@ -153,19 +172,25 @@ async function handleFileChange(event) {
   const file = files[0]
   actionError.value = ''
   actionMessage.value = ''
+  layoutWarnings.value = []
   registering.value = true
   try {
-    const extracted = await extractFileText(file)
+    const extracted = await extractFileText(file, undefined, { preset: parserPreset.value })
     if (extracted?.isScanned) throw new Error('Scanned PDFs have no selectable text.')
-    const text = String(extracted?.text || '').trim()
-    if (!text) throw new Error('This file contains no extractable text.')
+    const rawText = String(extracted?.text || '')
+    if (!rawText.trim()) throw new Error('This file contains no extractable text.')
+    // Keep the exact extracted text when a layout is present so block offsets
+    // and the stored text hash stay valid; plain files keep trimmed text.
+    const text = extracted?.layout ? rawText : rawText.trim()
     const result = await ingestKnowledgeSource({
       projectId: projectId.value,
       fileName: extracted?.fileName || file.name,
       fileType: String(file.name.split('.').pop() || 'txt').toLowerCase(),
       title: String(file.name).replace(/\.[^.]+$/, ''),
-      text
+      text,
+      ...(extracted?.layout ? { layout: extracted.layout } : {})
     })
+    layoutWarnings.value = jobLayoutWarnings(result?.job)
     if (result?.job?.status === 'failed') {
       actionError.value = result.job.error || result.document?.lastError || 'Ingestion failed.'
     } else {
@@ -201,8 +226,10 @@ async function restoreDoc(doc) {
   busyId.value = doc.id
   actionError.value = ''
   actionMessage.value = ''
+  layoutWarnings.value = []
   try {
     const { job } = await restoreKnowledgeDocument(doc.id)
+    layoutWarnings.value = jobLayoutWarnings(job)
     if (job?.status === 'failed') {
       actionError.value = job.error || 'Restore failed.'
     } else {
@@ -221,6 +248,7 @@ async function retryDoc(doc) {
   busyId.value = doc.id
   actionError.value = ''
   actionMessage.value = ''
+  layoutWarnings.value = []
   try {
     const latest = latestJobFor(doc)
     let job
@@ -234,6 +262,7 @@ async function retryDoc(doc) {
       })
       job = await runKnowledgeJob(created.id)
     }
+    layoutWarnings.value = jobLayoutWarnings(job)
     if (job?.status === 'failed') {
       actionError.value = job.error || 'Indexing failed.'
     } else {
@@ -354,20 +383,42 @@ const metaText = computed(() => {
         <div v-if="actionMessage" class="px-4 pt-4" data-test="knowledge-action-message">
           <BaseAlert variant="info">{{ actionMessage }}</BaseAlert>
         </div>
+        <div v-if="layoutWarnings.length" class="px-4 pt-4" data-test="knowledge-layout-warnings">
+          <BaseAlert variant="warning" title="PDF layout notes">
+            <ul role="list" class="space-y-1">
+              <li v-for="(warning, index) in layoutWarnings" :key="index">{{ warning }}</li>
+            </ul>
+          </BaseAlert>
+        </div>
 
         <BaseSection
           first
           title="Library"
           description="Imported sources keep explicit queued, indexing, ready, failed and archived states."
         >
-          <div class="flex items-center justify-between gap-2">
-            <BaseSegmented
-              :model-value="archiveFilter"
-              :options="FILTERS"
-              size="sm"
-              aria-label="Filter sources by archive state"
-              @update:model-value="setArchiveFilter"
-            />
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <BaseSegmented
+                :model-value="parserPreset"
+                :options="PDF_PRESETS"
+                size="sm"
+                aria-label="PDF parser preset"
+                @update:model-value="setParserPreset"
+              />
+              <span class="font-ui text-2xs text-text-hint">
+                PDF parser preset is heuristic: auto detects general or academic signals; low
+                confidence falls back to plain text order.
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <BaseSegmented
+                :model-value="archiveFilter"
+                :options="FILTERS"
+                size="sm"
+                aria-label="Filter sources by archive state"
+                @update:model-value="setArchiveFilter"
+              />
+            </div>
           </div>
         </BaseSection>
 

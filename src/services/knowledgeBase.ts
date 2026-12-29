@@ -4,9 +4,14 @@ import {
   deleteChunksForDocument,
   invalidateResearchChunkCache,
   refreshDocumentIndexStatus,
+  removeResearchDocumentLayout,
+  getResearchDocumentLayout,
+  resolveResearchDocumentLayout,
+  saveResearchDocumentLayout,
   getStatuses
 } from './researchDb'
-import { chunkDocument } from './documentChunker'
+import { chunkDocument, type ChunkLayoutMeta } from './documentChunker'
+import { PDF_LAYOUT_PARSER_VERSION, type PdfLayoutResult } from './pdfLayout'
 import { enqueue as enqueueEmbedding } from './embeddingQueue'
 import {
   isQuotaError,
@@ -83,14 +88,22 @@ export interface KnowledgeChunkRuntimeOutput {
   charCount?: number
   tokenEstimate?: number
   tags?: string[]
+  pageStart?: number
+  pageEnd?: number
+  section?: string
+}
+
+export type KnowledgeChunkRuntimeResult = KnowledgeChunkRuntimeOutput[] & {
+  layout?: ChunkLayoutMeta
 }
 
 export interface KnowledgeRuntime {
   readSource: (document: KnowledgeSourceDocument) => Promise<string>
   chunk: (
     text: string,
-    onProgress?: (pct: number, message?: string) => void
-  ) => Promise<KnowledgeChunkRuntimeOutput[]>
+    onProgress?: (pct: number, message?: string) => void,
+    options?: { layout?: PdfLayoutResult | null }
+  ) => Promise<KnowledgeChunkRuntimeResult>
   enqueue: (
     documentId: string | number,
     entries: Array<{ id: string | number; text: string }>
@@ -125,18 +138,35 @@ function splitForChunking(text: string): string[] {
 
 const defaultRuntime: KnowledgeRuntime = {
   readSource: (document) => readKnowledgeSource(document),
-  async chunk(text, onProgress) {
+  async chunk(text, onProgress, options) {
     const segments = splitForChunking(text)
     const fastMode = text.length > FAST_MODE_CHARS
-    const out: KnowledgeChunkRuntimeOutput[] = []
+    const out = [] as KnowledgeChunkRuntimeResult
+    let layout = options?.layout ?? null
+    if (layout && segments.length > 1) {
+      out.layout = {
+        preset: layout.preset,
+        resolvedPreset: layout.resolvedPreset,
+        parserVersion: PDF_LAYOUT_PARSER_VERSION,
+        usedLayout: false,
+        lowConfidence: layout.lowConfidence,
+        warnings: [
+          ...layout.warnings,
+          'Document was split into segments; layout provenance was not applied.'
+        ]
+      }
+      layout = null
+    }
     for (let i = 0; i < segments.length; i++) {
       const base = Math.round((i / segments.length) * 100)
       const chunks = await chunkDocument(segments[i], {
         fastMode,
+        layout: layout ?? undefined,
         onProgress: (pct: number, msg?: string) => {
           onProgress?.(Math.min(100, base + Math.round((pct / 100) * (100 / segments.length))), msg)
         }
       })
+      if (chunks.layout) out.layout = chunks.layout
       for (const c of chunks as KnowledgeChunkRuntimeOutput[]) out.push(c)
     }
     return out
@@ -146,6 +176,14 @@ const defaultRuntime: KnowledgeRuntime = {
 
 function mergeRuntime(runtime?: Partial<KnowledgeRuntime>): KnowledgeRuntime {
   return { ...defaultRuntime, ...(runtime || {}) }
+}
+
+function layoutProvenanceFields(chunk: KnowledgeChunkRuntimeOutput) {
+  const fields: Record<string, unknown> = {}
+  if (chunk.pageStart != null) fields.pageStart = chunk.pageStart
+  if (chunk.pageEnd != null) fields.pageEnd = chunk.pageEnd
+  if (chunk.section != null) fields.section = chunk.section
+  return fields
 }
 
 function failureMessage(err: unknown): string {
@@ -372,9 +410,15 @@ async function runJobWithRuntime(
     await markDocumentStatus(documentId, { kbStatus: 'indexing', lastError: null })
     const text = await runtime.readSource(doc)
     if (!text || !text.trim()) throw new Error('Source text is empty or unavailable.')
-    const chunks = await runtime.chunk(text, (pct) => {
-      void updateRunningJobProgress(jobId, pct).catch(() => {})
-    })
+    const storedLayoutRow = await getResearchDocumentLayout(documentId)
+    const resolvedLayout = resolveResearchDocumentLayout(storedLayoutRow, text)
+    const chunks = await runtime.chunk(
+      text,
+      (pct) => {
+        void updateRunningJobProgress(jobId, pct).catch(() => {})
+      },
+      resolvedLayout ? { layout: resolvedLayout } : undefined
+    )
     const current = await getKnowledgeJob(jobId)
     if (current?.status === 'cancelled') return current
 
@@ -388,33 +432,54 @@ async function runJobWithRuntime(
       charCount: c.charCount ?? c.text.length,
       tokenEstimate: c.tokenEstimate ?? 0,
       tags: c.tags || [],
+      ...layoutProvenanceFields(c),
       embeddingStatus: getStatuses().PENDING
     }))
     const tags = [...new Set(chunks.flatMap((c) => c.tags || []))].slice(0, 20)
+    const priorWarnings = Array.isArray(running.meta?.layoutWarnings)
+      ? (running.meta?.layoutWarnings as unknown[]).filter(
+          (warning): warning is string => typeof warning === 'string' && warning.length > 0
+        )
+      : []
+    const chunkWarnings = Array.isArray(chunks.layout?.warnings)
+      ? chunks.layout!.warnings.filter(
+          (warning) => typeof warning === 'string' && warning.length > 0
+        )
+      : []
+    const layoutWarnings = [...new Set([...priorWarnings, ...chunkWarnings])]
     // Atomic swap: delete-old + insert-new + document status update in ONE
     // transaction. If the insert fails (e.g. quota), the previous index remains.
-    const ids = await db.transaction('rw', db.researchChunks, db.researchDocuments, async () => {
-      await deleteChunksForDocument(documentId)
-      let newIds: Array<string | number> = []
-      if (chunkRows.length > 0) {
-        const chunksTable = db.researchChunks as unknown as {
-          bulkAdd: (
-            items: Array<Record<string, unknown>>,
-            keys: null,
-            options: { allKeys: true }
-          ) => Promise<Array<string | number>>
+    const ids = await db.transaction(
+      'rw',
+      db.researchChunks,
+      db.researchDocuments,
+      db.researchDocumentLayouts,
+      async () => {
+        await deleteChunksForDocument(documentId)
+        let newIds: Array<string | number> = []
+        if (chunkRows.length > 0) {
+          const chunksTable = db.researchChunks as unknown as {
+            bulkAdd: (
+              items: Array<Record<string, unknown>>,
+              keys: null,
+              options: { allKeys: true }
+            ) => Promise<Array<string | number>>
+          }
+          newIds = await chunksTable.bulkAdd(chunkRows, null, { allKeys: true })
         }
-        newIds = await chunksTable.bulkAdd(chunkRows, null, { allKeys: true })
+        if (storedLayoutRow && !resolvedLayout) {
+          await db.researchDocumentLayouts.delete(documentId)
+        }
+        await db.researchDocuments.update(documentId, {
+          chunkCount: chunkRows.length,
+          indexedCount: 0,
+          kbStatus: chunkRows.length > 0 ? 'indexing' : 'ready',
+          lastError: null,
+          ...(tags.length ? { tags } : {})
+        })
+        return newIds
       }
-      await db.researchDocuments.update(documentId, {
-        chunkCount: chunkRows.length,
-        indexedCount: 0,
-        kbStatus: chunkRows.length > 0 ? 'indexing' : 'ready',
-        lastError: null,
-        ...(tags.length ? { tags } : {})
-      })
-      return newIds
-    })
+    )
     invalidateResearchChunkCache()
     if (ids.length > 0) {
       const finalCurrent = await getKnowledgeJob(jobId)
@@ -428,7 +493,11 @@ async function runJobWithRuntime(
       (await finishRunningJob(jobId, {
         status: 'completed',
         progress: 100,
-        meta: { ...(running.meta || {}), chunks: chunkRows.length }
+        meta: {
+          ...(running.meta || {}),
+          chunks: chunkRows.length,
+          ...(layoutWarnings.length ? { layoutWarnings } : {})
+        }
       })) || running
     )
   } catch (err) {
@@ -573,6 +642,7 @@ export async function ingestKnowledgeSource(
     chunkingConfig?: Record<string, unknown>
     indexConfig?: Record<string, unknown>
     provenance?: unknown
+    layout?: PdfLayoutResult | null
   },
   options: { runtime?: Partial<KnowledgeRuntime> } = {}
 ): Promise<{ document: KnowledgeDocumentView; job: KnowledgeJobRow }> {
@@ -581,6 +651,26 @@ export async function ingestKnowledgeSource(
   }
   const text = String(input.text || '')
   if (!text.trim()) throw new Error('Knowledge source text is empty.')
+  const layout = input.layout ?? null
+  const ingestWarnings: string[] = []
+  let layoutToStore: PdfLayoutResult | null = null
+  if (layout) {
+    if (layout.text !== text) {
+      ingestWarnings.push(
+        'Source text does not match the PDF layout; falling back to plain text chunking.'
+      )
+    } else if (layout.lowConfidence) {
+      ingestWarnings.push(...layout.warnings)
+    } else if (!layout.usedLayout) {
+      ingestWarnings.push(
+        layout.preset === 'plain' || layout.resolvedPreset === 'plain'
+          ? 'Layout provenance was not applied for the plain preset.'
+          : 'Layout provenance was not applied; layout geometry was unavailable.'
+      )
+    } else {
+      layoutToStore = layout
+    }
+  }
   const docRow: Record<string, unknown> = {
     projectId: input.projectId,
     fileName: String(input.fileName).trim(),
@@ -610,7 +700,10 @@ export async function ingestKnowledgeSource(
     projectId: input.projectId,
     documentId,
     kind: 'ingest',
-    meta: { fileName: input.fileName }
+    meta: {
+      fileName: input.fileName,
+      ...(ingestWarnings.length ? { layoutWarnings: ingestWarnings } : {})
+    }
   })
   try {
     const stored = await storeKnowledgeSource({
@@ -656,6 +749,26 @@ export async function ingestKnowledgeSource(
             lastError: message
           } as KnowledgeDocumentView),
       job: failedJob || job
+    }
+  }
+  if (layoutToStore) {
+    try {
+      await saveResearchDocumentLayout({
+        documentId,
+        projectId: input.projectId,
+        text,
+        layout: layoutToStore
+      })
+    } catch (err) {
+      const warning = `Could not store layout metadata for re-indexing: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+      const existing = Array.isArray(job.meta?.layoutWarnings)
+        ? (job.meta.layoutWarnings as unknown[]).filter((w): w is string => typeof w === 'string')
+        : ingestWarnings
+      await updateKnowledgeJob(job.id as number, {
+        meta: { ...(job.meta || {}), layoutWarnings: [...existing, warning] }
+      }).catch(() => {})
     }
   }
   const finishedJob = await runKnowledgeJob(job.id as number, { runtime: options.runtime })
@@ -706,6 +819,7 @@ export async function removeKnowledgeDocument(documentId: string | number): Prom
   const doc = (await db.researchDocuments.get(documentId)) as KnowledgeSourceDocument | undefined
   if (doc) await removeKnowledgeSource(doc)
   await deleteChunksForDocument(documentId)
+  await removeResearchDocumentLayout(documentId)
   const jobs = (await db.knowledgeJobs
     .where('documentId')
     .equals(documentId as never)

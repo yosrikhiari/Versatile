@@ -178,6 +178,21 @@ Clean Architecture, one solution (`Versatile.slnx`):
   explicit noise queries. The checked-in 0.671 MRR remains the older
   single-book baseline; the multi-book harness has not produced a new
   cross-book result.
+- **Research/KB PDF ingestion**: pdf.js runs from a Vite-bundled local worker
+  (`pdfExtractorService.ts`) so PDF parsing works offline. `pdfLayout.ts`
+  rebuilds reading order from text-item geometry (two-column bands, full-width
+  headings/banners), labels heading and caption blocks, and carries section
+  hints. Parser presets are `auto`, `general`, `academic` and `plain`;
+  `auto` is a labelled heuristic (two-column geometry plus academic headings
+  or captions). `documentChunker.ts` chunks layout sections through the
+  existing semantic chunker and attaches local `pageStart`/`pageEnd`/`section`
+  provenance to chunk rows; low-confidence geometry, `plain`, source mismatch,
+  and truncated/split/oversized documents fall back to plain chunking with
+  visible warnings. Research reindex uses the stored layout row to re-chunk
+  without the PDF binary. OCR, table-structure extraction, PDF binary retention,
+  and cross-device provenance are out of scope. `researchDocumentLayouts`
+  (schema v67) is **local-only and not synced**: another device keeps the
+  synced document/chunk text but not its page/section metadata.
 - **Reproducible locally**: `tools/generate-sample.mjs` runs a 2-scene
   sample against real Ollama models plus critic, gates and chapter
   acceptance; `vitest.live.config.js` + `src/tests/live/` run a whole

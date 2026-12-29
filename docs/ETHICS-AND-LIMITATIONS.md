@@ -73,6 +73,10 @@ Consent details that matter:
   content in PostgreSQL; the deployment operator can read it.
 - Backups and exports are local files. Treat them with the same care as the
   manuscript.
+- PDF layout rows (`researchDocumentLayouts`) and chunk page/section provenance
+  are local-only and deliberately excluded from sync; another device receives
+  the document/chunk text but not page/section metadata. Re-indexing there
+  falls back to plain chunking without a stored layout.
 - The human-review study workspace is local-only and requires informed consent
   before any scene is shown (records only consent version + timestamp, no
   name/signature). Imported packs, anonymous rater sessions and responses stay
@@ -106,6 +110,13 @@ scope statement, not a claim that other languages fail gracefully.
 - **Heuristics and regexes** are English: `[a-z]` tokenisation in the
   retrieval eval, `Ch(\d+):` fact parsing, English stop-word lists, English
   repetition and opening-reuse checks, and English prompt templates.
+- **PDF layout parsing is heuristic and local.** `auto` guesses `general` or
+  `academic` from two-column geometry, caption patterns and English section
+  headings; it can misclassify a document. Low-confidence or conflicting
+  geometry warns and falls back to plain extraction order. Scanned PDFs are
+  rejected (no OCR), tables are not structure-extracted, and the PDF binary is
+  not retained. Page/section chunk provenance is local-only and does not sync
+  across devices.
 - **The gate dimensions** (continuity, voice, show/tell, pacing,
   emotional-goal) were specified on English prose. Their thresholds have not
   been validated in another language or in screenplay, poetry, interactive

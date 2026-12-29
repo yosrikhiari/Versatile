@@ -8,18 +8,30 @@ import {
   deleteChunksForDocument,
   addResearchChunks,
   getChunksForDocument,
-  getAllChunksForProject
+  getAllChunksForProject,
+  getResearchDocumentLayout,
+  saveResearchDocumentLayout,
+  resolveResearchDocumentLayout
 } from '../services/researchDb'
 import { extractFileText } from '../services/pdfExtractorService'
 import { readKnowledgeSource } from '../services/knowledgeStorage'
 import { fetchUrlText } from '../services/webScraperService'
 import { chunkDocument } from '../services/documentChunker'
+import type { PdfLayoutResult, PdfParserPreset } from '../services/pdfLayout'
 import { useEmbeddingIndexer } from './useEmbeddingIndexer'
 import { useResearchEntityExtractor } from './useResearchEntityExtractor'
 
 const WARN_SIZE = 500000
 const FAST_MODE_THRESHOLD = 500000
 const MAX_SIZE = 100000000
+
+function provenanceFields(chunk: { pageStart?: number; pageEnd?: number; section?: string }) {
+  const fields: Record<string, unknown> = {}
+  if (chunk.pageStart != null) fields.pageStart = chunk.pageStart
+  if (chunk.pageEnd != null) fields.pageEnd = chunk.pageEnd
+  if (chunk.section != null) fields.section = chunk.section
+  return fields
+}
 
 function splitText(text: any, maxSegmentSize = 300000) {
   if (text.length <= maxSegmentSize) return [text]
@@ -59,6 +71,8 @@ export function useResearchDocuments(projectId: any) {
   const showSizeWarning = ref(false)
   const pendingImportInfo = ref<{ files: any[]; totalChars: number }>({ files: [], totalChars: 0 })
   const truncationInfo = ref<string | null>(null)
+  const pdfPreset = ref<PdfParserPreset>('auto')
+  const layoutWarnings = ref<string[]>([])
   const { enqueueChunks, clearDocumentProgress } = useEmbeddingIndexer()
   const {
     isExtracting,
@@ -114,9 +128,20 @@ export function useResearchDocuments(projectId: any) {
     return text.length > MAX_SIZE ? text.slice(0, MAX_SIZE) : text
   }
 
-  async function importFiles(files: any) {
+  function recordLayoutWarnings(warnings?: string[] | null) {
+    if (!warnings?.length) return
+    const merged = new Set(layoutWarnings.value)
+    for (const warning of warnings) {
+      if (warning) merged.add(warning)
+    }
+    layoutWarnings.value = [...merged]
+  }
+
+  async function importFiles(files: any, options: { preset?: PdfParserPreset } = {}) {
     importError.value = null
     isImporting.value = true
+    layoutWarnings.value = []
+    const preset = options.preset ?? pdfPreset.value
     let totalChunks = 0
     let processed = 0
 
@@ -126,10 +151,14 @@ export function useResearchDocuments(projectId: any) {
         importProgress.value = `Reading ${file.name}...`
         await yieldToMain()
 
-        const result = await extractFileText(file, (pct) => {
-          importPercent.value = Math.round(pct * 0.15)
-          importProgress.value = `Reading ${file.name} (${pct}%)...`
-        })
+        const result = await extractFileText(
+          file,
+          (pct) => {
+            importPercent.value = Math.round(pct * 0.15)
+            importProgress.value = `Reading ${file.name} (${pct}%)...`
+          },
+          { preset }
+        )
 
         if (result.isScanned) {
           importError.value = `"${file.name}" appears to be a scanned PDF with no selectable text. OCR is not yet supported.`
@@ -147,6 +176,13 @@ export function useResearchDocuments(projectId: any) {
           text = truncateText(text)
           wasTruncated = true
         }
+        let layout: PdfLayoutResult | null = result.layout || null
+        if (wasTruncated && layout) {
+          layout = null
+          recordLayoutWarnings([
+            `${file.name}: layout provenance was skipped because the document was truncated.`
+          ])
+        }
 
         const docId = await addResearchDocument({
           projectId: projectId.value,
@@ -158,9 +194,16 @@ export function useResearchDocuments(projectId: any) {
         })
 
         const segments = splitText(text)
+        if (layout && segments.length > 1) {
+          layout = null
+          recordLayoutWarnings([
+            'Document was split into segments; layout provenance was not applied.'
+          ])
+        }
         const fastMode = text.length > FAST_MODE_THRESHOLD
         const allDocTags = new Set()
         let chunkIndex = 0
+        let layoutUsed = false
         totalChunks = 0
 
         for (let s = 0; s < segments.length; s++) {
@@ -171,6 +214,7 @@ export function useResearchDocuments(projectId: any) {
           const segment = segments[s]
           const chunks = await chunkDocument(segment, {
             fastMode,
+            layout: layout ?? undefined,
             onProgress: (pct, msg) => {
               const filePct = Math.round((processed / files.length) * 10)
               importPercent.value =
@@ -178,6 +222,8 @@ export function useResearchDocuments(projectId: any) {
               importProgress.value = `${file.name}${modeLabel}: ${msg}`
             }
           })
+          recordLayoutWarnings(chunks.layout?.warnings)
+          if (chunks.layout?.usedLayout) layoutUsed = true
           const docTags = chunks.documentTags || []
           for (const t of docTags) allDocTags.add(t)
 
@@ -190,7 +236,8 @@ export function useResearchDocuments(projectId: any) {
             sentenceCount: c.sentenceCount,
             charCount: c.charCount,
             tokenEstimate: c.tokenEstimate,
-            tags: c.tags || []
+            tags: c.tags || [],
+            ...provenanceFields(c)
           }))
 
           const ids = await addResearchChunks(chunkRows)
@@ -200,6 +247,23 @@ export function useResearchDocuments(projectId: any) {
           chunkIndex += chunks.length
           totalChunks += chunks.length
           await yieldToMain()
+        }
+
+        if (layout && layoutUsed) {
+          try {
+            await saveResearchDocumentLayout({
+              documentId: docId,
+              projectId: projectId.value,
+              text,
+              layout
+            })
+          } catch (err: unknown) {
+            recordLayoutWarnings([
+              `Could not save layout metadata for re-indexing: ${
+                err instanceof Error ? err.message : 'unknown error'
+              }`
+            ])
+          }
         }
 
         // chunkCount is persisted because the library row falls back to it when
@@ -244,6 +308,7 @@ export function useResearchDocuments(projectId: any) {
   async function importFromUrl(url: any) {
     importError.value = null
     truncationInfo.value = null
+    layoutWarnings.value = []
     isImporting.value = true
     try {
       importPercent.value = 5
@@ -312,7 +377,8 @@ export function useResearchDocuments(projectId: any) {
           sentenceCount: c.sentenceCount,
           charCount: c.charCount,
           tokenEstimate: c.tokenEstimate,
-          tags: c.tags || []
+          tags: c.tags || [],
+          ...provenanceFields(c)
         }))
 
         const ids = await addResearchChunks(chunkRows)
@@ -356,6 +422,7 @@ export function useResearchDocuments(projectId: any) {
   }
 
   async function reindexDocument(documentId: any) {
+    layoutWarnings.value = []
     const doc = await db.researchDocuments.get(documentId)
     const sourceText = doc ? doc.text || (await readKnowledgeSource(doc)) : ''
     if (!sourceText) throw new Error('Document text unavailable for re-index')
@@ -369,6 +436,18 @@ export function useResearchDocuments(projectId: any) {
     // No delete here: the swap below runs delete+insert+doc-update in one
     // transaction, so any failure above or inside it leaves old chunks intact.
     const segments = splitText(sourceText)
+    const storedLayoutRow = await getResearchDocumentLayout(documentId)
+    const resolvedLayout = resolveResearchDocumentLayout(storedLayoutRow, sourceText)
+    let layout: PdfLayoutResult | null = resolvedLayout
+    if (storedLayoutRow && !resolvedLayout) {
+      recordLayoutWarnings([
+        'Stored PDF layout metadata did not match this document; used plain text chunking.'
+      ])
+    }
+    if (layout && segments.length > 1) {
+      layout = null
+      recordLayoutWarnings(['Document was split into segments; layout provenance was not applied.'])
+    }
     const fastMode = sourceText.length > FAST_MODE_THRESHOLD
     const allChunks: any[] = []
     const allDocTags = new Set()
@@ -380,11 +459,13 @@ export function useResearchDocuments(projectId: any) {
       importProgress.value = `Re-chunking ${doc.fileName}${modeLabel} (segment ${s + 1}/${segments.length})...`
       const result = await chunkDocument(segments[s], {
         fastMode,
+        layout: layout ?? undefined,
         onProgress: (pct, msg) => {
           importPercent.value = basePct + Math.round((pct / 100) * (90 / segments.length))
           importProgress.value = `${doc.fileName}${modeLabel}: ${msg}`
         }
       })
+      recordLayoutWarnings(result.layout?.warnings)
       const docTags = result.documentTags || []
       for (const t of docTags) allDocTags.add(t)
       allChunks.push(...result)
@@ -408,6 +489,7 @@ export function useResearchDocuments(projectId: any) {
           charCount: c.charCount,
           tokenEstimate: c.tokenEstimate,
           tags: c.tags || [],
+          ...provenanceFields(c),
           embedding: existing.embedding,
           embeddingStatus: 'READY',
           embeddingProvider: existing.embeddingProvider,
@@ -426,6 +508,7 @@ export function useResearchDocuments(projectId: any) {
           charCount: c.charCount,
           tokenEstimate: c.tokenEstimate,
           tags: c.tags || [],
+          ...provenanceFields(c),
           embeddingStatus: 'PENDING'
         })
         needsEmbedding.push(i)
@@ -441,22 +524,31 @@ export function useResearchDocuments(projectId: any) {
     // deliberately NOT reused here: its inter-batch setTimeout yields would
     // risk premature commit on >500-chunk docs, and its rollback is
     // subsumed by the outer transaction anyway.
-    const ids = await db.transaction('rw', db.researchChunks, db.researchDocuments, async () => {
-      await deleteChunksForDocument(documentId)
-      let newIds: any[] = []
-      if (chunkRows.length > 0) {
-        newIds = await db.researchChunks.bulkAdd(
-          chunkRows.map((c: any) => ({ ...c, embeddingStatus: c.embeddingStatus || 'PENDING' })),
-          null,
-          { allKeys: true }
-        )
+    const ids = await db.transaction(
+      'rw',
+      db.researchChunks,
+      db.researchDocuments,
+      db.researchDocumentLayouts,
+      async () => {
+        await deleteChunksForDocument(documentId)
+        let newIds: any[] = []
+        if (chunkRows.length > 0) {
+          newIds = await db.researchChunks.bulkAdd(
+            chunkRows.map((c: any) => ({ ...c, embeddingStatus: c.embeddingStatus || 'PENDING' })),
+            null,
+            { allKeys: true }
+          )
+        }
+        if (storedLayoutRow && !resolvedLayout) {
+          await db.researchDocumentLayouts.delete(documentId)
+        }
+        await db.researchDocuments.update(documentId, {
+          tags: [...allDocTags].slice(0, 20),
+          chunkCount: allChunks.length
+        })
+        return newIds
       }
-      await db.researchDocuments.update(documentId, {
-        tags: [...allDocTags].slice(0, 20),
-        chunkCount: allChunks.length
-      })
-      return newIds
-    })
+    )
 
     if (needsEmbedding.length > 0) {
       const idTextPairs = needsEmbedding.map((i) => ({
@@ -484,6 +576,8 @@ export function useResearchDocuments(projectId: any) {
     showSizeWarning,
     pendingImportInfo,
     truncationInfo,
+    pdfPreset,
+    layoutWarnings,
     loadDocuments,
     importFiles,
     importFromUrl,

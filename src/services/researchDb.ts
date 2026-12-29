@@ -1,6 +1,63 @@
 import { db as _db } from './db-core'
+import { hashContent } from './generation/sceneDigest'
+import {
+  PDF_LAYOUT_PARSER_VERSION,
+  restorePdfLayout,
+  snapshotPdfLayout,
+  type PdfLayoutResult,
+  type PdfStoredLayout
+} from './pdfLayout'
 
 const db = _db as any
+
+export interface ResearchDocumentLayoutRow extends PdfStoredLayout {
+  documentId: string | number
+  projectId: string | number
+  textHash: string
+  createdAt: number
+}
+
+export async function saveResearchDocumentLayout(input: {
+  documentId: string | number
+  projectId: string | number
+  text: string
+  layout: PdfLayoutResult
+}): Promise<ResearchDocumentLayoutRow> {
+  const row: ResearchDocumentLayoutRow = {
+    ...snapshotPdfLayout(input.layout),
+    documentId: input.documentId,
+    projectId: input.projectId,
+    textHash: hashContent(input.text),
+    createdAt: Date.now()
+  }
+  await db.researchDocumentLayouts.put(row)
+  return row
+}
+
+export async function getResearchDocumentLayout(
+  documentId: string | number
+): Promise<ResearchDocumentLayoutRow | undefined> {
+  return db.researchDocumentLayouts.get(documentId)
+}
+
+export async function removeResearchDocumentLayout(documentId: string | number): Promise<void> {
+  await db.researchDocumentLayouts.delete(documentId)
+}
+
+/**
+ * Rehydrate a stored layout for chunking. Returns null when the stored layout
+ * was written for different text, a different parser version, or does not
+ * exist — callers then fall back to plain chunking.
+ */
+export function resolveResearchDocumentLayout(
+  row: ResearchDocumentLayoutRow | null | undefined,
+  text: string
+): PdfLayoutResult | null {
+  if (!row) return null
+  if (row.parserVersion !== PDF_LAYOUT_PARSER_VERSION) return null
+  if (row.textHash !== hashContent(text)) return null
+  return restorePdfLayout(row, text)
+}
 
 const PENDING = 'PENDING'
 const PROCESSING = 'PROCESSING'
@@ -96,6 +153,7 @@ export async function addResearchDocument(doc: any) {
 
 export async function deleteResearchDocument(id: any) {
   await db.researchChunks.where({ documentId: id }).delete()
+  await db.researchDocumentLayouts.delete(id)
   invalidateChunkCache()
   return db.researchDocuments.delete(id)
 }
@@ -455,15 +513,22 @@ async function getOrBuildVectorIndex(projectId: any, chunks: any[], queryDim: nu
   // Build new index using queryDim to filter chunks
   const items = chunks
     .filter((c) => c.embedding && c.embedding.length === queryDim)
-    .map((c) => ({
-      id: c.id,
-      vector: toNormalizedF32(c.embedding)!,
-      metadata: {
+    .map((c) => {
+      const metadata: Record<string, unknown> = {
         documentId: c.documentId,
         chunkIndex: c.chunkIndex,
         text: c.text
       }
-    }))
+      if (c.heading != null) metadata.heading = c.heading
+      if (c.pageStart != null) metadata.pageStart = c.pageStart
+      if (c.pageEnd != null) metadata.pageEnd = c.pageEnd
+      if (c.section != null) metadata.section = c.section
+      return {
+        id: c.id,
+        vector: toNormalizedF32(c.embedding)!,
+        metadata
+      }
+    })
 
   if (items.length === 0) return { index: null, version: 0, dim: 0 }
 

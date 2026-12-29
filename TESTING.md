@@ -70,8 +70,9 @@ npm run test:e2e:install   # one-time browser install
 npm run test:e2e           # boots `npm run dev` automatically
 ```
 
-Config: `playwright.config.js` (Chromium only; CI installs it with
-`npx playwright install --with-deps chromium`). Specs in `e2e/`: `smoke`,
+Config: `playwright.config.js` (Chromium by default; CI installs it with
+`npx playwright install --with-deps chromium`). Set `E2E_CHANNEL=msedge` to
+run the same projects in Microsoft Edge. Specs in `e2e/`: `smoke`,
 `auth`, `responsive`, `panel-dock` (right-docked panels, canvas dominant),
 `generator-survives-panels` (run options set in the Generator panel survive
 a trip to another panel), `generator-reskin`, `agents-panel` (the Agents
@@ -79,9 +80,13 @@ panel: orchestrator switch reveals the empty state, the tracing switch
 toggles, a second GPU model shows the eviction error while editing and the
 CPU device clears it — skipped when Ollama serves only one model) and
 `human-review` (import a generated 12-scene pack, complete two anonymous
-rater sessions and verify both exported JSON files). Latest verified run:
-**13 passed** with `--workers=1` after installing Chromium; the `agents-panel`
-eviction case self-skips without a second local model. The project-creation
+rater sessions and verify both exported JSON files) and
+`pdf-layout-import` (generate a real two-column PDF with `page.pdf()`, import
+it into the Research and Knowledge panels, and verify reading order plus
+page/section provenance in IndexedDB in Chromium and Microsoft Edge). Latest
+verified run: **24 passed** in Chromium with `--workers=1` after installing
+Chromium; `pdf-layout-import` also passed in Edge (`E2E_CHANNEL=msedge`);
+the `agents-panel` eviction case self-skips without a second local model. The project-creation
 specs collide when run fully parallel against one browser origin, so use one
 worker locally as CI does. Full user journeys are covered by mocked pipeline
 tests in `src/tests/unit/e2ePipelineIntegration.test.js` instead.

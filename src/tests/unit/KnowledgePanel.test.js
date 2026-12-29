@@ -288,6 +288,57 @@ describe('KnowledgePanel (P4.4/P4.5)', () => {
     )
   })
 
+  it('applies the PDF parser preset, passes layout metadata, and surfaces layout warnings', async () => {
+    mockListDocs.mockResolvedValue([])
+    const layout = {
+      text: '  Two column body  ',
+      blocks: [],
+      pageCount: 1,
+      usedLayout: true,
+      lowConfidence: false,
+      warnings: ['Auto preset resolved to academic.'],
+      preset: 'academic',
+      resolvedPreset: 'academic'
+    }
+    mockExtractFileText.mockResolvedValue({
+      text: layout.text,
+      isScanned: false,
+      fileName: 'paper.pdf',
+      layout
+    })
+    mockIngest.mockResolvedValue({
+      document: doc({ fileName: 'paper.pdf' }),
+      job: {
+        id: 3,
+        status: 'completed',
+        meta: { layoutWarnings: ['Heuristic layout may be incomplete.'] }
+      }
+    })
+    const w = mountPanel()
+    await flushPromises()
+    expect(w.text()).toMatch(/heuristic/i)
+
+    await w.find('[data-test="seg-academic"]').trigger('click')
+    const input = w.find('[data-test="knowledge-file-input"]')
+    const file = new File(['  Two column body  '], 'paper.pdf', { type: 'application/pdf' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(mockExtractFileText).toHaveBeenCalledWith(file, undefined, { preset: 'academic' })
+    expect(mockIngest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'p1',
+        fileName: 'paper.pdf',
+        text: '  Two column body  ',
+        layout: expect.objectContaining({ preset: 'academic' })
+      })
+    )
+    expect(w.find('[data-test="knowledge-layout-warnings"]').text()).toContain(
+      'Heuristic layout may be incomplete.'
+    )
+  })
+
   it('runs a recall test, shows trace scores/provenance/citations, and labels unmeasured eval', async () => {
     mockListDocs.mockResolvedValue([doc()])
     const w = mountPanel()

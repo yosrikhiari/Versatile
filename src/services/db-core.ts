@@ -54,6 +54,7 @@ export interface VersatileTables {
   projectBlurbs: VersatileTable
   projects: VersatileTable
   researchChunks: VersatileTable
+  researchDocumentLayouts: VersatileTable
   researchDocuments: VersatileTable
   researchTags: VersatileTable
   revisionComments: VersatileTable

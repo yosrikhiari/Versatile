@@ -10,6 +10,7 @@ import BaseIcon from '../shared/BaseIcon.vue'
 import BasePanelHeader from '../ui/BasePanelHeader.vue'
 import BaseButton from '../ui/BaseButton.vue'
 import BaseSegmented from '../ui/BaseSegmented.vue'
+import BaseAlert from '../ui/BaseAlert.vue'
 import VirtualScrollList from '../shared/VirtualScrollList.vue'
 import Skeleton from '../shared/Skeleton.vue'
 import { getDocumentStatusCounts, searchLexical, semanticSearch } from '../../services/researchDb'
@@ -30,6 +31,8 @@ const {
   showSizeWarning,
   pendingImportInfo,
   truncationInfo,
+  pdfPreset,
+  layoutWarnings,
   loadDocuments,
   importFiles,
   importFromUrl,
@@ -71,6 +74,17 @@ const globalSearchResults = ref([])
 const globalSearchError = ref('')
 const isSearching = ref(false)
 let searchDebounceTimer = null
+
+const PDF_PRESETS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'general', label: 'General' },
+  { value: 'academic', label: 'Academic' },
+  { value: 'plain', label: 'Plain' }
+]
+
+function setPdfPreset(value) {
+  pdfPreset.value = value
+}
 
 // Open Library metadata lookup (opt-in; reference only, no manuscript/research content sent)
 const showOlLookup = ref(false)
@@ -331,7 +345,7 @@ async function handleFileChange(event) {
     event.target.value = ''
     return
   }
-  await importFiles(Array.from(files))
+  await importFiles(Array.from(files), { preset: pdfPreset.value })
   await refreshDbStatusCounts()
   if (!importError.value) addToast('Import complete.', 'success')
   event.target.value = ''
@@ -357,7 +371,7 @@ async function handleUrlImport() {
 async function handleConfirmImport() {
   const files = pendingImportInfo.value.files
   confirmImport()
-  await importFiles(Array.from(files))
+  await importFiles(Array.from(files), { preset: pdfPreset.value })
   await refreshDbStatusCounts()
   if (!importError.value) addToast('Import complete.', 'success')
 }
@@ -503,6 +517,7 @@ function handleClearExtraction() {
         accept=".pdf,.txt,.md,.html,.htm"
         multiple
         class="hidden"
+        data-test="research-file-input"
         @change="handleFileChange"
       />
 
@@ -565,6 +580,20 @@ function handleClearExtraction() {
       </div>
 
       <div class="px-4 py-3 space-y-2 border-b border-border-subtle">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="label-micro text-text-hint">PDF preset</span>
+          <BaseSegmented
+            :model-value="pdfPreset"
+            :options="PDF_PRESETS"
+            size="sm"
+            aria-label="PDF parser preset"
+            data-test="research-preset"
+            @update:model-value="setPdfPreset"
+          />
+          <span class="font-ui text-2xs text-text-hint">
+            Heuristic: low-confidence layouts fall back to plain text order.
+          </span>
+        </div>
         <div class="flex items-center gap-2">
           <div class="relative flex-1">
             <BaseIcon
@@ -714,6 +743,18 @@ function handleClearExtraction() {
         class="px-4 py-2 mx-3 mt-2 text-xs text-warning bg-bg-secondary rounded-lg"
       >
         {{ truncationInfo }}
+      </div>
+
+      <div
+        v-if="layoutWarnings.length && !isImporting"
+        class="px-4 py-2 mx-3 mt-2"
+        data-test="research-layout-warnings"
+      >
+        <BaseAlert variant="warning" title="PDF layout notes">
+          <ul role="list" class="space-y-1">
+            <li v-for="(warning, index) in layoutWarnings" :key="index">{{ warning }}</li>
+          </ul>
+        </BaseAlert>
       </div>
 
       <div v-if="globalSearchQuery && isSearching" class="flex-1 flex items-center justify-center">
