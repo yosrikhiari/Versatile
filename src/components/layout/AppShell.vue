@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useManuscriptStore } from '../../stores/manuscriptStore'
 import { getAllProjects } from '../../services/dbService'
@@ -22,6 +22,7 @@ import GuardrailIndicator from '../../guardrails/reporting/components/GuardrailI
 import NetworkStatusBadge from '../shared/NetworkStatusBadge.vue'
 import BranchSwitcher from '../workspace/BranchSwitcher.vue'
 import { STORAGE_KEYS } from '../../config/storageKeys'
+import { NAV_GROUPS, SYSTEM_ITEMS } from '../../constants/navigation'
 import { useLocalStorage } from '../../utils/useLocalStorage'
 import { useAuthStore } from '../../stores/authStore'
 import { useBranchStore } from '../../stores/branchStore'
@@ -93,6 +94,7 @@ const emit = defineEmits([
 const authStore = useAuthStore()
 const branchStore = useBranchStore()
 const router = useRouter()
+const route = useRoute()
 
 const wordCount = computed(() => projectStore.manuscriptWordCount)
 const projectName = computed(() => projectStore.currentProjectName)
@@ -373,6 +375,14 @@ function toggleEvidence() {
   activePanelName.value = activePanelName.value === 'evidence' ? null : 'evidence'
 }
 
+function toggleKnowledge() {
+  activePanelName.value = activePanelName.value === 'knowledge' ? null : 'knowledge'
+}
+
+function toggleStatus() {
+  activePanelName.value = activePanelName.value === 'status' ? null : 'status'
+}
+
 function toggleStoryShape() {
   activePanelName.value = activePanelName.value === 'story-shape' ? null : 'story-shape'
 }
@@ -450,6 +460,8 @@ function handleSidebarNav(name) {
     'voice-lab': toggleVoiceLab,
     'writing-rules': toggleWritingRules,
     evidence: toggleEvidence,
+    knowledge: toggleKnowledge,
+    status: toggleStatus,
     'story-shape': toggleStoryShape,
     consistency: toggleConsistency,
     'beta-reader': toggleBetaReader,
@@ -463,6 +475,34 @@ function handleSidebarNav(name) {
 
 function openProjectSettings() {
   showProjectSettings.value = true
+}
+
+/** Open a panel for a deep link (`?panel=...`) or status-hub link. */
+function openPanel(name) {
+  const panel = Array.isArray(name) ? name[0] : name
+  if (!panel) return
+  const allowed = new Set([
+    ...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.panel)),
+    ...SYSTEM_ITEMS.map((i) => i.panel),
+    'revise'
+  ])
+  if (!allowed.has(panel)) return
+  if (panel === 'settings') {
+    showProjectSettings.value = true
+    return
+  }
+  if (panel === 'human-review') {
+    router.push('/study')
+    return
+  }
+  flowMode.value = false
+  activePanelName.value = panel
+}
+
+function openPanelFromQuery(value) {
+  const panel = Array.isArray(value) ? value[0] : value
+  if (!panel) return
+  openPanel(panel)
 }
 
 defineExpose({
@@ -480,6 +520,10 @@ defineExpose({
   toggleResearch,
   toggleVoiceLab,
   toggleWritingRules,
+  toggleEvidence,
+  toggleKnowledge,
+  toggleStatus,
+  openPanel,
   toggleStoryShape,
   toggleConsistency,
   toggleBetaReader,
@@ -500,6 +544,12 @@ watch(
   (pid) => {
     if (pid) branchStore.initForProject(pid)
   }
+)
+
+watch(
+  () => route.query.panel,
+  (panel) => openPanelFromQuery(panel),
+  { immediate: true }
 )
 </script>
 
@@ -806,6 +856,20 @@ watch(
           class="tool-panel w-full lg:w-[720px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-hidden shrink-0"
         >
           <slot name="evidence"></slot>
+        </aside>
+        <aside
+          v-else-if="activePanelName === 'knowledge' && !flowMode && !focusMode"
+          key="knowledge"
+          class="tool-panel w-full lg:w-[720px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-hidden shrink-0"
+        >
+          <slot name="knowledge"></slot>
+        </aside>
+        <aside
+          v-else-if="activePanelName === 'status' && !flowMode && !focusMode"
+          key="status"
+          class="tool-panel w-full lg:w-[420px] lg:max-w-[calc(100vw-32rem)] bg-bg-secondary border-l border-border-subtle overflow-hidden shrink-0"
+        >
+          <slot name="status"></slot>
         </aside>
         <aside
           v-else-if="activePanelName === 'whatif' && !flowMode && !focusMode"

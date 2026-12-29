@@ -140,6 +140,18 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** Pinned below the grouped panels — tools rather than writing surfaces. */
 export const SYSTEM_ITEMS: NavItem[] = [
+  {
+    label: 'Status',
+    panel: 'status',
+    icon: 'activity',
+    keywords: ['diagnostic', 'hub', 'health', 'runs', 'queue', 'budget', 'review']
+  },
+  {
+    label: 'Knowledge',
+    panel: 'knowledge',
+    icon: 'database',
+    keywords: ['kb', 'sources', 'retrieval', 'recall', 'trace', 'index', 'archive']
+  },
   { label: 'Costs', panel: 'cost-dashboard', icon: 'dollar-sign', keywords: ['spend', 'tokens'] },
   { label: 'Research', panel: 'research', icon: 'search', keywords: ['notes', 'sources'] },
   { label: 'Archive', panel: 'archive', icon: 'archive', keywords: ['history', 'snapshots'] },

@@ -14,6 +14,7 @@ import { loadCompiledWritingRules } from '../services/writingRuleContext'
 import { useSettingsStore } from '../stores/settingsStore'
 import { fitSceneContext } from '../services/ai/contextBudget'
 import { guardScene } from '../guardrails/integration/composableGuardrails'
+import { parseResearchCitations } from '../services/ragCitationInjector'
 import { REFUSAL_PATTERNS } from '../guardrails/guards/contentSafetyGuard'
 import { countProseWords } from './generation/writing/liveDraft'
 import type { SceneBrief, StoryArc, ChunkHandler, WrittenScene } from './generation/types'
@@ -22,6 +23,14 @@ import type { SceneBrief, StoryArc, ChunkHandler, WrittenScene } from './generat
 // BPE-backed countTokens(): these formulas size the *request* budget with their
 // own clamps/offsets, and swapping estimators would change generation params.
 const WORDS_TO_TOKENS_RATIO = 1.8
+
+/** Optional ledger metadata carrying truthful research-citation provenance. */
+function buildResearchLedgerMeta(embeddingContext: unknown): Record<string, unknown> | undefined {
+  const researchCitations = parseResearchCitations(
+    typeof embeddingContext === 'string' ? embeddingContext : ''
+  )
+  return researchCitations.length ? { researchCitations } : undefined
+}
 
 // Schema for the metadata-extraction pass (call 2). Extractive, not generative:
 // the prose already exists, so a small local model does this well even though it
@@ -768,6 +777,8 @@ export function useStoryWriter() {
       const voiceInstruction = profileResult?.voiceInstruction || styleGuide || FALLBACK_VOICE
       const profileStyleGuide = profileResult?.styleGuide || ''
 
+      const researchMeta = buildResearchLedgerMeta(embeddingContext)
+
       const sceneContext =
         (completedScenes?.length ?? 0) > 0
           ? buildSceneContext({
@@ -933,7 +944,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
               checkpointId: ledger?.checkpointId ?? null,
               chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
               sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-              step: ledger?.step ?? 'write-scene'
+              step: ledger?.step ?? 'write-scene',
+              meta: researchMeta
             }
           }
         )
@@ -949,7 +961,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
             checkpointId: ledger?.checkpointId ?? null,
             chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
             sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-            step: ledger?.step ?? 'write-scene'
+            step: ledger?.step ?? 'write-scene',
+            meta: researchMeta
           }
         })
       }
@@ -1036,6 +1049,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
       const profileResult = voiceProfile ? getVoiceProfile(voiceProfile, FALLBACK_VOICE) : null
       const voiceInstruction = profileResult?.voiceInstruction || styleGuide || FALLBACK_VOICE
       const profileStyleGuide = profileResult?.styleGuide || ''
+
+      const researchMeta = buildResearchLedgerMeta(embeddingContext)
 
       const sceneContext =
         (completedScenes?.length ?? 0) > 0
@@ -1271,7 +1286,8 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
               checkpointId: ledger?.checkpointId ?? null,
               chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
               sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-              step: ledger?.step ?? 'write-scene'
+              step: ledger?.step ?? 'write-scene',
+              meta: researchMeta
             }
           }
         )
@@ -1289,7 +1305,8 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
             checkpointId: ledger?.checkpointId ?? null,
             chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
             sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-            step: ledger?.step ?? 'write-scene'
+            step: ledger?.step ?? 'write-scene',
+            meta: researchMeta
           }
         })
       }

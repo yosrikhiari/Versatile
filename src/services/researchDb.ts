@@ -7,6 +7,7 @@ const PROCESSING = 'PROCESSING'
 const READY = 'READY'
 const FAILED = 'FAILED'
 const STALE = 'STALE'
+const ARCHIVED = 'archived'
 
 let chunkCacheVersion = 0
 const chunkCache = new Map()
@@ -18,9 +19,13 @@ const MAX_CACHED_PROJECTS = 3
 const vectorIndexCache = new Map<string, { index: any; version: number; dim: number }>()
 const VECTOR_INDEX_VERSION = 1
 
-function invalidateChunkCache() {
+export function invalidateResearchChunkCache() {
   chunkCacheVersion++
   vectorIndexCache.clear()
+}
+
+function invalidateChunkCache() {
+  invalidateResearchChunkCache()
 }
 
 const warnedDimProjects = new Set()
@@ -265,6 +270,64 @@ export async function getDocumentStatusCounts(documentId: any) {
     FAILED: all.filter((c: any) => c.embeddingStatus === FAILED).length,
     STALE: all.filter((c: any) => c.embeddingStatus === STALE).length
   }
+}
+
+/**
+ * Reconcile a document's KB status from its chunk rows (P4.1/P4.2).
+ * Called after embedding batches settle and after explicit reindex/refresh.
+ */
+const refreshChains = new Map<
+  string,
+  Promise<{
+    kbStatus: unknown
+    indexedCount: number
+    failedCount: number
+    chunkCount: number
+  } | null>
+>()
+
+async function doRefreshDocumentIndexStatus(documentId: string | number) {
+  const doc = await db.researchDocuments.get(documentId)
+  if (!doc) return null
+  const chunks = (await db.researchChunks.where({ documentId }).toArray()) as Array<
+    Record<string, unknown>
+  >
+  const total = chunks.length
+  const ready = chunks.filter((c) => c.embeddingStatus === READY).length
+  const failed = chunks.filter((c) => c.embeddingStatus === FAILED).length
+  let status = doc.kbStatus
+  if (doc.archivedAt || doc.kbStatus === ARCHIVED) status = ARCHIVED
+  else if (doc.kbStatus === 'queued' && total === 0 && !doc.lastError) status = 'queued'
+  else if (total > 0 && ready >= total) status = 'ready'
+  else if (total > 0 && failed > 0 && ready + failed >= total) status = 'failed'
+  else if (doc.kbStatus === 'failed') status = 'failed'
+  else if (total > 0) status = 'indexing'
+  const patch: Record<string, unknown> = {
+    chunkCount: total,
+    indexedCount: ready,
+    kbStatus: status
+  }
+  if (status === 'failed' && !doc.lastError) {
+    patch.lastError = `${failed || 'Some'} chunk(s) failed to index. Retry the index job.`
+  }
+  if (status === 'ready' && doc.lastError) patch.lastError = null
+  await db.researchDocuments.update(documentId, patch)
+  return { kbStatus: status, indexedCount: ready, failedCount: failed, chunkCount: total }
+}
+
+/**
+ * Serialize status reconciliation per document so concurrent unawaited calls
+ * from embedding batches cannot overwrite newer counts out of order.
+ */
+export function refreshDocumentIndexStatus(documentId: string | number) {
+  const key = String(documentId)
+  const previous = refreshChains.get(key) || Promise.resolve(null)
+  const run = previous.catch(() => null).then(() => doRefreshDocumentIndexStatus(documentId))
+  const tracked = run.finally(() => {
+    if (refreshChains.get(key) === tracked) refreshChains.delete(key)
+  })
+  refreshChains.set(key, tracked)
+  return run
 }
 
 export async function searchLexical(projectId: any, query: any, limit = 20) {

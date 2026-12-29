@@ -142,6 +142,8 @@ export interface AiGenerateOptions {
     sceneId?: string | number | null
     step?: string | null
     pauseReason?: import('../types/writingQuality').PauseReason | null
+    /** Small structured metadata, e.g. researchCitations provenance refs. */
+    meta?: Record<string, unknown>
   }
 }
 
@@ -765,6 +767,7 @@ export async function aiGenerate(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      meta: options.ledger?.meta ?? undefined,
       pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
@@ -899,6 +902,7 @@ export async function aiGenerate(
                 chapterId: options.ledger?.chapterId ?? null,
                 sceneId: options.ledger?.sceneId ?? null,
                 step: options.ledger?.step ?? null,
+                meta: options.ledger?.meta ?? undefined,
                 pauseReason: options.ledger?.pauseReason ?? null,
                 cacheHit: false,
                 cacheState: 'known',
@@ -922,6 +926,7 @@ export async function aiGenerate(
               chapterId: options.ledger?.chapterId ?? null,
               sceneId: options.ledger?.sceneId ?? null,
               step: options.ledger?.step ?? null,
+              meta: options.ledger?.meta ?? undefined,
               pauseReason: options.ledger?.pauseReason ?? null,
               provider: providerName,
               model: modelName,
@@ -951,6 +956,7 @@ export async function aiGenerate(
             chapterId: options.ledger?.chapterId ?? null,
             sceneId: options.ledger?.sceneId ?? null,
             step: options.ledger?.step ?? null,
+            meta: options.ledger?.meta ?? undefined,
             pauseReason: options.ledger?.pauseReason ?? null,
             provider: providerName,
             model: modelName,
@@ -1102,6 +1108,7 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      meta: options.ledger?.meta ?? undefined,
       pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
@@ -1125,6 +1132,7 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      meta: options.ledger?.meta ?? undefined,
       pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
@@ -1190,6 +1198,7 @@ export async function aiStream(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      meta: options.ledger?.meta ?? undefined,
       pauseReason: options.ledger?.pauseReason ?? null,
       provider: resolvedProvider,
       model: resolvedModel,
@@ -1237,6 +1246,7 @@ export async function aiGenerateStructured(
       chapterId: options.ledger?.chapterId ?? null,
       sceneId: options.ledger?.sceneId ?? null,
       step: options.ledger?.step ?? null,
+      meta: options.ledger?.meta ?? undefined,
       pauseReason: options.ledger?.pauseReason ?? null,
       provider,
       model,
@@ -1344,6 +1354,7 @@ export async function aiGenerateStructured(
               chapterId: options.ledger?.chapterId ?? null,
               sceneId: options.ledger?.sceneId ?? null,
               step: options.ledger?.step ?? null,
+              meta: options.ledger?.meta ?? undefined,
               pauseReason: options.ledger?.pauseReason ?? null,
               cacheHit: false,
               cacheState: 'known',
@@ -1367,6 +1378,7 @@ export async function aiGenerateStructured(
             chapterId: options.ledger?.chapterId ?? null,
             sceneId: options.ledger?.sceneId ?? null,
             step: options.ledger?.step ?? null,
+            meta: options.ledger?.meta ?? undefined,
             pauseReason: options.ledger?.pauseReason ?? null,
             provider,
             model,
@@ -1406,6 +1418,7 @@ export async function aiGenerateStructured(
         chapterId: options.ledger?.chapterId ?? null,
         sceneId: options.ledger?.sceneId ?? null,
         step: options.ledger?.step ?? null,
+        meta: options.ledger?.meta ?? undefined,
         pauseReason: options.ledger?.pauseReason ?? null,
         provider,
         model,

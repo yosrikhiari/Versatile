@@ -35,6 +35,8 @@ export interface ProvenanceRef {
   projectId?: string | number | null
   /** Human-readable location: chapter/scene title, heading, page, etc. */
   locationLabel?: string
+  /** Research document id for retrieval/provenance traces. */
+  documentId?: string | number | null
   /** Chunk id for retrieval/provenance traces. */
   chunkId?: string | number | null
   /** Character/token/paragraph offsets when available. */
@@ -205,6 +207,8 @@ export interface RetrievalTrace {
   selectedChunkIds: Array<string | number>
   /** True when trace was persisted for inspect/debug/eval; false for in-memory-only. */
   persisted: boolean
+  /** Row id when persisted in the local retrievalTraces table. */
+  persistedTraceId?: number | null
 }
 
 // ---------------------------------------------------------------------------

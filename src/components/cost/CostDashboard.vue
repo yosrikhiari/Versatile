@@ -115,6 +115,17 @@ function formatTime(ts) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+function researchCitations(entry) {
+  const list = entry?.meta?.researchCitations
+  return Array.isArray(list) ? list : []
+}
+
+function citationLabel(cit) {
+  const source = cit?.locationLabel || cit?.sourceId || 'unknown source'
+  const state = cit?.inferred ? 'inferred' : cit?.evidenceStatus || 'resolved'
+  return `${source} (${state})`
+}
+
 function money(v, state) {
   if (state === 'unknown') return 'Unknown'
   const n = Number(v) || 0
@@ -348,31 +359,44 @@ function clearFilters() {
         <div
           class="max-h-[240px] overflow-y-auto scrollbar-thin -mx-1 divide-y divide-border-subtle"
         >
-          <div
-            v-for="entry in recentLog"
-            :key="entry.id"
-            class="flex items-center gap-2 text-2xs font-ui py-1.5 px-1"
-          >
-            <span class="text-text-hint w-14 shrink-0 tabular-nums">{{
-              formatTime(entry.timestamp)
-            }}</span>
-            <span
-              class="text-text-primary w-24 truncate shrink-0"
-              :title="entry.model || 'Unknown'"
-              >{{ entry.model || 'Unknown' }}</span
+          <div v-for="entry in recentLog" :key="entry.id" class="py-1.5 px-1">
+            <div class="flex items-center gap-2 text-2xs font-ui">
+              <span class="text-text-hint w-14 shrink-0 tabular-nums">{{
+                formatTime(entry.timestamp)
+              }}</span>
+              <span
+                class="text-text-primary w-24 truncate shrink-0"
+                :title="entry.model || 'Unknown'"
+                >{{ entry.model || 'Unknown' }}</span
+              >
+              <span class="text-text-hint w-14 truncate shrink-0">{{
+                entry.provider || 'Unknown'
+              }}</span>
+              <span class="text-text-secondary flex-1 truncate">{{
+                entry.step || entry.feature || ''
+              }}</span>
+              <span class="text-text-primary tabular-nums shrink-0">{{
+                money(entry.cost, entry.costState)
+              }}</span>
+              <span class="text-text-hint tabular-nums shrink-0 w-14 text-right">{{
+                tokens(entry.totalTokens, entry.tokensState)
+              }}</span>
+            </div>
+            <div
+              v-if="researchCitations(entry).length"
+              class="mt-0.5 pl-16 font-ui text-2xs text-text-hint truncate"
+              data-test="research-citations"
             >
-            <span class="text-text-hint w-14 truncate shrink-0">{{
-              entry.provider || 'Unknown'
-            }}</span>
-            <span class="text-text-secondary flex-1 truncate">{{
-              entry.step || entry.feature || ''
-            }}</span>
-            <span class="text-text-primary tabular-nums shrink-0">{{
-              money(entry.cost, entry.costState)
-            }}</span>
-            <span class="text-text-hint tabular-nums shrink-0 w-14 text-right">{{
-              tokens(entry.totalTokens, entry.tokensState)
-            }}</span>
+              Sources:
+              <span
+                v-for="(cit, idx) in researchCitations(entry)"
+                :key="idx"
+                class="text-text-secondary"
+              >
+                {{ citationLabel(cit)
+                }}<span v-if="idx < researchCitations(entry).length - 1"> · </span>
+              </span>
+            </div>
           </div>
         </div>
       </BaseSection>

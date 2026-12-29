@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/db-core'
 import { createProject } from '@/services/db-projects'
 import {
@@ -8,6 +8,15 @@ import {
   resolveProvenance
 } from '@/services/analysisEvidence'
 import { applyPromote, previewPromote } from '@/services/promoteActionService'
+import { createRetrievalInspector, listRetrievalTraces } from '@/services/retrievalInspector'
+import { createProjectStatusProvider } from '@/services/projectStatus'
+import { createRulePackCompiler } from '@/services/writingRuleCompiler'
+import {
+  appendGenerationCall,
+  getGenerationRun,
+  summarizeGenerationCalls
+} from '@/services/db-generation-ledger'
+import { runVoiceEval } from '@/services/voiceEvalHarness'
 import type {
   CompiledRuleSet,
   EvidenceFinding,
@@ -130,21 +139,217 @@ describe('writingQuality contracts (P0.4)', () => {
   })
 })
 
-describe('RulePackCompiler (P2 contract)', () => {
-  it.todo('compiles enabled packs by scope precedence and reports conflicts')
-  it.todo('produces prompt-only, deterministic, and llm-judge buckets')
-  it.todo(
-    'preview returns deterministic findings as warn/block and LLM findings as advisory/unknown'
-  )
-  it.todo('respects budget by selecting highest-value voice examples first')
+const contractPack = (over: Record<string, unknown> = {}) => ({
+  id: 1,
+  name: 'Project voice',
+  scope: 'project' as const,
+  projectId: 'p-contract',
+  enabled: true,
+  precedence: 1,
+  version: 1,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...over
+})
+const contractRule = (over: Record<string, unknown> = {}) => ({
+  id: 1,
+  packId: 1,
+  kind: 'expression_constraint' as const,
+  mode: 'deterministic' as const,
+  severity: 'warn' as const,
+  enabled: true,
+  key: 'no_vague',
+  label: 'No vague',
+  instruction: 'Avoid vague phrasing.',
+  checkConfig: { pattern: '\\bsomehow\\b', flags: 'i' },
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...over
 })
 
-describe('RetrievalInspector (P3/P4 contract)', () => {
-  it.todo('returns retrieval trace with candidates, scores, ranks, exclusions, config, and budget')
-  it.todo(
-    'keeps lightweight trace in-memory by default; persists only on explicit inspect/debug/eval'
-  )
-  it.todo('does not duplicate chunk text by default in persisted trace')
+describe('RulePackCompiler (P2 contract)', () => {
+  it('compiles enabled packs by scope precedence and reports conflicts', () => {
+    const compiler = createRulePackCompiler()
+    const compiled = compiler.compile({
+      packs: [contractPack({ id: 2, scope: 'global', precedence: 99 }), contractPack({ id: 1 })],
+      rules: [
+        contractRule({ id: 10, packId: 2, instruction: 'global rule' }),
+        contractRule({ id: 11, packId: 1, instruction: 'project rule' })
+      ],
+      examples: []
+    })
+    expect(compiled.packIds).toEqual([1, 2])
+    expect(compiled.rules.find((r) => r.key === 'no_vague')?.id).toBe(11)
+    expect(compiled.conflicts).toHaveLength(1)
+    expect(compiled.promptConstraints).toContain('project rule')
+  })
+
+  it('produces prompt-only, deterministic, and llm-judge buckets', () => {
+    const compiler = createRulePackCompiler()
+    const compiled = compiler.compile({
+      packs: [contractPack()],
+      rules: [
+        contractRule({ id: 1, key: 'det', mode: 'deterministic' }),
+        contractRule({
+          id: 2,
+          key: 'prompt',
+          mode: 'prompt_only',
+          instruction: 'Keep sentences short.'
+        }),
+        contractRule({
+          id: 3,
+          key: 'judge',
+          mode: 'llm_judge',
+          instruction: 'Judge tone.',
+          checkConfig: {}
+        })
+      ],
+      examples: []
+    })
+    expect(compiled.deterministicRuleKeys).toEqual(['det'])
+    expect(compiled.llmJudgeRuleKeys).toEqual(['judge'])
+    expect(compiled.promptConstraints).toEqual([
+      'Avoid vague phrasing.',
+      'Judge tone.',
+      'Keep sentences short.'
+    ])
+  })
+
+  it('preview returns deterministic findings as warn/block and LLM findings as unknown', () => {
+    const compiler = createRulePackCompiler()
+    const context = {
+      packs: [contractPack()],
+      rules: [
+        contractRule({ id: 1, key: 'det', severity: 'block' }),
+        contractRule({
+          id: 2,
+          key: 'judge',
+          mode: 'llm_judge',
+          instruction: 'Judge tone.',
+          checkConfig: {}
+        })
+      ],
+      examples: []
+    }
+    const result = compiler.preview('It somehow worked.', context)
+    expect(result.deterministicFindings).toHaveLength(1)
+    expect(result.deterministicFindings[0]).toMatchObject({ key: 'det', severity: 'block' })
+    expect(result.unknownFindings).toHaveLength(1)
+    expect(result.unknownFindings[0]).toMatchObject({ key: 'judge', mode: 'llm_judge' })
+    expect(result.advisoryFindings).toEqual([])
+  })
+
+  it('respects budget by selecting highest-value voice examples first', () => {
+    const compiler = createRulePackCompiler()
+    const compiled = compiler.compile({
+      packs: [
+        contractPack({ id: 1, precedence: 10 }),
+        contractPack({ id: 2, scope: 'global', precedence: 0 })
+      ],
+      rules: [],
+      examples: [
+        {
+          id: 1,
+          packId: 2,
+          projectId: 'p-contract',
+          scope: 'global',
+          label: 'Global example',
+          text: 'global words here',
+          budgetTokens: 5,
+          enabled: true,
+          createdAt: '',
+          updatedAt: ''
+        },
+        {
+          id: 2,
+          packId: 1,
+          projectId: 'p-contract',
+          scope: 'project',
+          label: 'Project example',
+          text: 'project words here',
+          budgetTokens: 5,
+          enabled: true,
+          createdAt: '',
+          updatedAt: ''
+        }
+      ],
+      maxVoiceTokens: 5
+    })
+    expect(compiled.voiceExamples.map((e) => e.label)).toEqual(['Project example'])
+  })
+})
+
+describe('RetrievalInspector (P4 contract)', () => {
+  it('returns a retrieval trace shape with config, budget and persisted state', async () => {
+    const trace = await createRetrievalInspector().inspect('', { projectId: null })
+    expect(Array.isArray(trace.candidates)).toBe(true)
+    expect(Array.isArray(trace.selectedChunkIds)).toBe(true)
+    expect(trace.counts).toMatchObject({ candidates: 0, selected: 0 })
+    expect(trace.config.retriever).toBe('multi-hop-hybrid')
+    expect(trace.budget).toHaveProperty('maxTokens')
+  })
+  it('keeps lightweight trace in-memory by default; persists only on explicit inspect/debug/eval', async () => {
+    const projectId = `contract-retrieval-${Date.now()}`
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    try {
+      await db.researchChunks.add({
+        projectId,
+        documentId: 1,
+        chunkIndex: 0,
+        text: 'Harbour tariffs were paid in salt.',
+        embeddingStatus: 'READY'
+      })
+      const inspector = createRetrievalInspector()
+      const memory = await inspector.inspect('harbour tariffs', {
+        projectId,
+        persist: false
+      })
+      expect(memory.selectedChunkIds.length).toBeGreaterThan(0)
+      expect(memory.candidates.length).toBeGreaterThan(0)
+      expect(memory.persisted).toBe(false)
+      expect(await listRetrievalTraces(projectId)).toEqual([])
+
+      const persisted = await inspector.inspect('harbour tariffs', {
+        projectId,
+        persist: true
+      })
+      expect(persisted.persisted).toBe(true)
+      const rows = await listRetrievalTraces(projectId)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].trace.persisted).toBe(true)
+      expect(JSON.stringify(rows)).not.toContain('Harbour tariffs were paid in salt.')
+    } finally {
+      fetchSpy.mockRestore()
+      const chunks = await db.researchChunks.where('projectId').equals(projectId).toArray()
+      if (chunks.length) await db.researchChunks.bulkDelete(chunks.map((c) => c.id))
+      const traces = await listRetrievalTraces(projectId)
+      for (const row of traces) if (row.id != null) await db.retrievalTraces.delete(row.id)
+    }
+  })
+  it('trace candidates carry provenance refs rather than chunk text', async () => {
+    const projectId = `contract-shape-${Date.now()}`
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    try {
+      await db.researchChunks.add({
+        projectId,
+        documentId: 2,
+        chunkIndex: 0,
+        text: 'A sealed map was hidden in the harbour.',
+        embeddingStatus: 'READY'
+      })
+      const trace = await createRetrievalInspector().inspect('harbour map', {
+        projectId,
+        persist: false
+      })
+      expect(trace.candidates.length).toBeGreaterThan(0)
+      expect(trace.candidates.every((c) => !('text' in c))).toBe(true)
+      expect(trace.candidates[0].provenance?.sourceKind).toBe('research_chunk')
+    } finally {
+      fetchSpy.mockRestore()
+      const chunks = await db.researchChunks.where('projectId').equals(projectId).toArray()
+      if (chunks.length) await db.researchChunks.bulkDelete(chunks.map((c) => c.id))
+    }
+  })
 })
 
 describe('EvidenceLedger (P3 contract)', () => {
@@ -253,20 +458,204 @@ describe('PromoteActionService (P3 contract)', () => {
 })
 
 describe('GenerationCallLedger (P1 contract)', () => {
-  it.todo('append is append-only and preserves run/checkpoint identity across resume')
-  it.todo('summarize groups by model/provider/step/run and reports known vs unknown counts')
-  it.todo('getRun returns chronological records including paused/resumed/cancelled states')
+  it('append is append-only and preserves run/checkpoint identity across resume', async () => {
+    const runId = `contract-run-${Date.now()}`
+    await appendGenerationCall({
+      projectId: 'p-contract',
+      runId,
+      checkpointId: 'ckpt-contract',
+      step: 'writer',
+      status: 'started',
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 100
+    })
+    await appendGenerationCall({
+      projectId: 'p-contract',
+      runId,
+      checkpointId: 'ckpt-contract',
+      step: 'writer',
+      status: 'resumed',
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 200
+    })
+    const rows = await getGenerationRun(runId)
+    expect(rows.map((r) => r.status)).toEqual(['started', 'resumed'])
+    expect(rows.every((r) => r.checkpointId === 'ckpt-contract')).toBe(true)
+  })
+  it('summarize reports known vs unknown counts and status groups', async () => {
+    const runId = `contract-summary-${Date.now()}`
+    await appendGenerationCall({
+      projectId: 'p-contract',
+      runId,
+      provider: 'ollama',
+      model: 'qwen3:8b',
+      step: 'writer',
+      status: 'succeeded',
+      tokensState: 'known',
+      promptTokens: 10,
+      completionTokens: 5,
+      totalTokens: 15,
+      costState: 'known',
+      cost: 0,
+      cacheState: 'known',
+      cacheHit: false,
+      timestamp: 1
+    })
+    await appendGenerationCall({
+      projectId: 'p-contract',
+      runId,
+      provider: 'ollama',
+      model: 'qwen3:8b',
+      step: 'critic',
+      status: 'failed',
+      tokensState: 'unknown',
+      costState: 'unknown',
+      cacheState: 'unknown',
+      timestamp: 2
+    })
+    const summary = await summarizeGenerationCalls({ runId })
+    expect(summary.totalCalls).toBe(2)
+    expect(summary.knownTotalTokens).toBe(15)
+    expect(summary.unknownTokenCalls).toBe(1)
+    expect(summary.unknownCostCalls).toBe(1)
+    expect(summary.byStatus).toMatchObject({ succeeded: 1, failed: 1 })
+  })
+  it('getRun returns chronological records including paused/resumed/cancelled states', async () => {
+    const runId = `contract-states-${Date.now()}`
+    for (const [status, timestamp] of [
+      ['cancelled', 300],
+      ['paused', 100],
+      ['resumed', 200]
+    ] as const) {
+      await appendGenerationCall({
+        projectId: 'p-contract',
+        runId,
+        status,
+        tokensState: 'unknown',
+        costState: 'unknown',
+        cacheState: 'unknown',
+        timestamp
+      })
+    }
+    const rows = await getGenerationRun(runId)
+    expect(rows.map((r) => r.status)).toEqual(['paused', 'resumed', 'cancelled'])
+  })
 })
 
 describe('ProjectStatusProvider (P5 contract)', () => {
-  it.todo('returns derive-only snapshot items with source refs and deep links')
-  it.todo('marks missing/stale upstream data as unknown/warn, not ok')
+  it('returns derive-only snapshot items with source refs and deep links', async () => {
+    const provider = createProjectStatusProvider({
+      loaders: {
+        loadSections: async () => [{ id: 1 }],
+        loadSubsections: async () => [{ id: 1, wordCount: 10, content: '' }],
+        loadGenRun: async () => null,
+        loadAnalysisQueueStats: async () => ({
+          total: 0,
+          pending: 0,
+          running: 0,
+          completed: 0,
+          failed: 0,
+          totalProgress: 0
+        }),
+        loadAnalysisRuns: async () => [],
+        loadResearchDocuments: async () => [],
+        loadChunkStatus: async () => ({ total: 0 }),
+        loadKnowledgeJobs: async () => [],
+        loadFindings: async () => [],
+        loadPromoteDrafts: async () => [],
+        loadLedgerRows: async () => []
+      }
+    })
+    const snapshot = await provider.getStatus('p1')
+    expect(snapshot.projectId).toBe('p1')
+    expect(snapshot.items).toHaveLength(6)
+    expect(snapshot.items.every((i) => i.to?.startsWith('/editor/p1?panel='))).toBe(true)
+    expect(snapshot.items.find((i) => i.id === 'manuscript')?.sourceRef?.sourceKind).toBe('book')
+  })
+  it('marks missing/stale upstream data as unknown/warn, not ok', async () => {
+    const provider = createProjectStatusProvider({
+      loaders: {
+        loadSections: async () => {
+          throw new Error('missing source')
+        },
+        loadGenRun: async () => ({
+          updatedAt: Date.now() - 6 * 60 * 60 * 1000,
+          state: { version: 2, phase: 'writing', stages: { prose: { status: 'running' } } }
+        })
+      }
+    })
+    const snapshot = await provider.getStatus('p1')
+    const manuscript = snapshot.items.find((i) => i.id === 'manuscript')
+    const run = snapshot.items.find((i) => i.id === 'generation-run')
+    expect(manuscript?.status).toBe('unknown')
+    expect(run?.status).toBe('warn')
+    expect(run?.detail).toMatch(/stale/i)
+  })
 })
 
-describe('VoiceEvalHarness (P0.5/P5 contract)', () => {
-  it.todo('runs fixture suites with explicit config and records partial/unknown scores')
-  it.todo('uses only synthetic/user-authored/licensed fixtures; no authorship verdicts')
-  it.todo('supports opt-in blind small-sample human A/B spot checks without leaderboard storage')
+describe('VoiceEvalHarness (P0.5/P2 contract)', () => {
+  it('runs fixture suites with explicit config and records explicit unknowns', () => {
+    const run = runVoiceEval({
+      packs: [contractPack()],
+      rules: [contractRule({ id: 1, key: 'no_vague' })],
+      suite: 'contract-suite',
+      samples: [
+        { id: 's1', label: 'bad', text: 'It somehow worked.', expectedRuleKeys: ['no_vague'] }
+      ]
+    })
+    expect(run.kind).toBe('voice_eval')
+    expect(run.suite).toBe('contract-suite')
+    expect(run.samples[0].passedExpectations).toBe(true)
+    expect(run.unknowns.join(' ')).toMatch(/model|provider/i)
+    expect(run.manualLabels).toBeUndefined()
+  })
+  it('uses only synthetic/user-authored/licensed fixtures; no authorship verdicts', () => {
+    const run = runVoiceEval({
+      packs: [contractPack()],
+      rules: [],
+      fixtures: [
+        {
+          id: 'fx-1',
+          license: 'synthetic',
+          source: 'user-authored fixture',
+          prompt: 'Write a quiet scene.'
+        }
+      ],
+      samples: [{ id: 's1', label: 'a', text: 'The lock clicked shut.' }]
+    })
+    expect(run.fixtures[0].license).toBe('synthetic')
+    expect(run.fixtures[0].source).toBe('user-authored fixture')
+    expect(JSON.stringify(run)).not.toMatch(
+      /authorshipProbability|aiProbability|authorshipVerdict/i
+    )
+  })
+  it('supports opt-in blind small-sample human A/B spot checks without leaderboard storage', () => {
+    const run = runVoiceEval({
+      packs: [contractPack()],
+      rules: [],
+      samples: [
+        { id: 's1', label: 'A', text: 'The kettle clicked off.', condition: 'off' },
+        { id: 's2', label: 'B', text: 'Mina waited.', condition: 'on' }
+      ],
+      humanJudgments: [
+        {
+          sampleId: 's1',
+          preference: 'unknown',
+          rationale: 'too close to call',
+          confidence: 'low',
+          deidentified: true
+        }
+      ]
+    })
+    expect(run.humanJudgments).toHaveLength(1)
+    expect(run.humanJudgments?.[0].deidentified).toBe(true)
+    expect(run.humanJudgments?.[0].preference).toBe('unknown')
+    expect(JSON.stringify(run)).not.toMatch(/leaderboard/i)
+  })
 })
 
 // Compile-time contract surface: if interfaces drift, this file fails typecheck.

@@ -611,5 +611,26 @@ export const SCHEMA_VERSIONS = [
       promoteDrafts:
         'draftId, projectId, applyKey, targetKind, status, createdAt, updatedAt, [projectId+status], [projectId+applyKey]'
     }
+  },
+  // v65 (2026-12-29): KB ingestion/index jobs and explicitly persisted
+  // retrieval traces (local-only, P4). Document lifecycle fields live on
+  // researchDocuments; source blobs use OPFS when available with an IDB
+  // fallback. Traces never persist chunk text by default. Not synced.
+  {
+    version: 65,
+    stores: {
+      knowledgeJobs:
+        '++id, projectId, documentId, kind, status, createdAt, updatedAt, [projectId+status], [projectId+documentId]',
+      retrievalTraces: '++id, projectId, query, createdAt, [projectId+createdAt]'
+    }
+  },
+  // v66 (2026-12-29): add [projectId+createdAt] to knowledgeJobs so job history
+  // reads newest-first through an index cursor instead of toArray()+sort.
+  {
+    version: 66,
+    stores: {
+      knowledgeJobs:
+        '++id, projectId, documentId, kind, status, createdAt, updatedAt, [projectId+status], [projectId+documentId], [projectId+createdAt]'
+    }
   }
 ]

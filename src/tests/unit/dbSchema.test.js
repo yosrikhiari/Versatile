@@ -50,6 +50,11 @@ const EXPECTED = {
     '++id | [projectId+createdAt], [projectId+evidenceStatus], [projectId+runId], createdAt, evidenceStatus, kind, projectId, runId, updatedAt',
   promoteDrafts:
     'draftId | [projectId+applyKey], [projectId+status], applyKey, createdAt, projectId, status, targetKind, updatedAt',
+  // v65: local KB jobs and explicitly persisted retrieval traces (P4); v66 adds
+  // [projectId+createdAt] on knowledgeJobs for reverse-index history reads.
+  knowledgeJobs:
+    '++id | [projectId+createdAt], [projectId+documentId], [projectId+status], createdAt, documentId, kind, projectId, status, updatedAt',
+  retrievalTraces: '++id | [projectId+createdAt], createdAt, projectId, query',
   graphCheckpoints: 'threadId | projectId, updatedAt',
   generatedStories: '++id | generatedAt, projectId, qualityScore, title, totalWords',
   // v47: edges carry a validity window in chapter-space, so a relationship that
@@ -141,7 +146,7 @@ describe('resolved Dexie schema', () => {
   })
 
   it('opens at the expected version', () => {
-    expect(verno).toBe(64)
+    expect(verno).toBe(66)
   })
 
   it('has exactly the expected set of tables', () => {

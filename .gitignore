@@ -23,6 +23,7 @@ skills/
 
 # Planning & tracking artifacts
 .planning/
+.superpowers/
 learn/
 docs/
 reference/

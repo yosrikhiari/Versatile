@@ -460,7 +460,7 @@ export const SYNC_ENTITIES: SyncEntityConfig[] = [
     toApi: (local: Record<string, unknown>) => ({
       fileName: (local.fileName || 'Untitled') as string,
       fileType: (local.fileType || 'txt') as string,
-      content: (local.text ?? null) as string | null
+      content: (local.text || local.sourceText || null) as string | null
     }),
     fromApi: (api: Record<string, unknown>) => ({
       apiId: api.id,

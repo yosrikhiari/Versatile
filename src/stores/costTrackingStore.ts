@@ -33,6 +33,7 @@ interface CostLogEntry {
   costState?: 'known' | 'unknown' | 'not_applicable' | null
   cacheState?: 'known' | 'unknown' | 'not_applicable' | null
   cacheHit?: boolean | null
+  meta?: Record<string, unknown>
 }
 
 interface BreakdownEntry {
@@ -87,10 +88,17 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       error?: string | null
       cacheHit?: boolean | null
       cacheState?: 'known' | 'unknown' | 'not_applicable'
+      meta?: Record<string, unknown>
     }
   ) {
     const timestamp = Date.now()
-    sessionEntries.value.push({ id: nextId++, timestamp, ...entry, source: 'session' })
+    sessionEntries.value.push({
+      id: nextId++,
+      timestamp,
+      ...entry,
+      ...(ledger?.meta ? { meta: ledger.meta } : {}),
+      source: 'session'
+    })
     // Legacy localStorage is read-only/compat only; new data goes to the generation call ledger.
     void appendGenerationCall({
       projectId: ledger?.projectId ?? null,
@@ -99,6 +107,7 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       chapterId: ledger?.chapterId ?? null,
       sceneId: ledger?.sceneId ?? null,
       step: ledger?.step ?? null,
+      meta: ledger?.meta,
       provider: entry.provider ?? null,
       model: entry.model ?? null,
       feature: entry.feature ?? null,
@@ -256,7 +265,8 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       tokensState: (r.tokensState as CostLogEntry['tokensState']) ?? null,
       costState: (r.costState as CostLogEntry['costState']) ?? null,
       cacheState: (r.cacheState as CostLogEntry['cacheState']) ?? null,
-      cacheHit: r.cacheHit ?? null
+      cacheHit: r.cacheHit ?? null,
+      meta: r.meta
     }))
     dataSource.value = 'ledger'
   }

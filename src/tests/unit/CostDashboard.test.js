@@ -142,6 +142,39 @@ describe('CostDashboard (P1.5)', () => {
     expect(wrapper.find('select[aria-label="Filter by model"]').exists()).toBe(true)
   })
 
+  it('shows research citation provenance when a ledger call carries it', async () => {
+    mockSessionLog.value = [
+      {
+        id: 1,
+        timestamp: 1000,
+        provider: 'ollama',
+        model: 'qwen3:8b',
+        status: 'succeeded',
+        step: 'write-scene',
+        cost: 0,
+        costState: 'known',
+        totalTokens: 100,
+        tokensState: 'known',
+        cacheState: 'known',
+        meta: {
+          researchCitations: [
+            {
+              sourceKind: 'research_document',
+              sourceId: 'Harbour Notes',
+              locationLabel: 'Harbour Notes',
+              inferred: true
+            }
+          ]
+        }
+      }
+    ]
+    const wrapper = mountDashboard()
+    await flushPromises()
+    const recent = wrapper.find('[data-title="Recent calls"]')
+    expect(recent.text()).toContain('Harbour Notes')
+    expect(recent.text()).toContain('inferred')
+  })
+
   it('filters recent calls by provider', async () => {
     mockSessionLog.value = [
       {

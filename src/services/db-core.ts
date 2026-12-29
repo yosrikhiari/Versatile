@@ -78,6 +78,8 @@ export interface VersatileTables {
   analysisRuns: VersatileTable
   analysisFindings: VersatileTable
   promoteDrafts: VersatileTable
+  knowledgeJobs: VersatileTable
+  retrievalTraces: VersatileTable
 }
 
 export type VersatileDB = Dexie & VersatileTables

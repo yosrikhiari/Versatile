@@ -43,6 +43,8 @@ export const TABLES = {
   ANALYSIS_RUNS: 'analysisRuns',
   ANALYSIS_FINDINGS: 'analysisFindings',
   PROMOTE_DRAFTS: 'promoteDrafts',
+  KNOWLEDGE_JOBS: 'knowledgeJobs',
+  RETRIEVAL_TRACES: 'retrievalTraces',
   PROJECT_BLURBS: 'projectBlurbs',
   PROJECT_COVERS: 'projectCovers',
   COMPILE_EDITIONS: 'compileEditions',

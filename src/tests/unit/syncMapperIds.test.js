@@ -100,6 +100,11 @@ describe('sync-mapper id translation', () => {
     expect(
       cfg.fromApi({ id: 'r1', fileName: 'notes.md', fileType: 'md', content: 'hello' })
     ).toMatchObject({ fileName: 'notes.md', text: 'hello', charCount: 5 })
+    // KB-local sources keep text as the sync mirror; sourceText is a fallback
+    // for rows whose text was not retained.
+    expect(
+      cfg.toApi({ fileName: 'kb.md', fileType: 'md', text: '', sourceText: 'fallback' })
+    ).toMatchObject({ content: 'fallback' })
   })
 
   it('gives a manuscript the title the server requires', () => {
