@@ -514,4 +514,158 @@ describe('volume generator end-to-end run (model faked)', () => {
     const critiques = calls.filter((c) => c.opts.schemaName === 'scene_evaluation')
     expect(critiques).toHaveLength(3)
   }, 60_000)
+
+  it('attributes every model call in a run to one project/run/checkpoint and logs lifecycle rows', async () => {
+    const { projectId } = await runOneChapter()
+    const ledgered = calls.filter((c) => c.opts.ledger)
+    expect(ledgered.length).toBeGreaterThan(0)
+    // Every stage of the run — bootstrap, network, planning, spine, writer,
+    // metadata, critic, summary and consistency — carries the same identity.
+    const unledgered = calls.filter(
+      (c) =>
+        !c.opts.ledger ||
+        c.opts.ledger.projectId !== projectId ||
+        !c.opts.ledger.runId ||
+        !c.opts.ledger.checkpointId
+    )
+    expect(unledgered).toHaveLength(0)
+    const identities = new Set(
+      ledgered.map(
+        (c) => `${c.opts.ledger.projectId}|${c.opts.ledger.runId}|${c.opts.ledger.checkpointId}`
+      )
+    )
+    expect(identities.size).toBe(1)
+    const [identity] = [...identities]
+    const runId = identity.split('|')[1]
+    const steps = new Set(ledgered.map((c) => c.opts.ledger.step))
+    for (const expected of [
+      'entity-bootstrapper',
+      'network-relationships',
+      'plan-chapter-skeleton',
+      'plan-chapter-scenes',
+      'spine-entry',
+      'write-scene',
+      'scene-metadata',
+      'critique-scene'
+    ]) {
+      expect(steps.has(expected), `missing ledger step ${expected}`).toBe(true)
+    }
+
+    const rows = await db.generationCallLedger.where('runId').equals(runId).toArray()
+    const lifecycleSteps = rows.filter((r) => r.feature === 'run_lifecycle').map((r) => r.step)
+    expect(lifecycleSteps).toContain('run-start')
+    expect(lifecycleSteps).toContain('run-checkpoint')
+    expect(lifecycleSteps).toContain('run-end')
+    expect(
+      rows
+        .filter((r) => r.feature === 'run_lifecycle')
+        .every(
+          (r) =>
+            r.projectId === projectId &&
+            r.checkpointId &&
+            r.tokensState === 'not_applicable' &&
+            r.costState === 'not_applicable'
+        )
+    ).toBe(true)
+  }, 60_000)
+
+  it('persists completed scene prose to IndexedDB so a reload reads it back', async () => {
+    const { projectId } = await runOneChapter()
+    const subs = await db.subsections.where('projectId').equals(projectId).toArray()
+    expect(subs).toHaveLength(3)
+    expect(
+      subs.every(
+        (s) => String(s.content || '').trim().length > 0 && s.contentStatus === 'generated'
+      )
+    ).toBe(true)
+
+    const manuscriptStore = (await import('@/stores/manuscriptStore')).useManuscriptStore()
+    manuscriptStore.subsections = []
+    manuscriptStore.sections = []
+    await manuscriptStore.loadManuscript(projectId)
+    const reloaded = manuscriptStore.subsections.find((s) => s.id === subs[0].id)
+    expect(reloaded?.content).toBe(subs[0].content)
+    expect(reloaded?.wordCount).toBe(subs[0].wordCount)
+  }, 60_000)
+
+  it('surfaces a scene failure cause and retries into the same scene', async () => {
+    const { gen, projectId } = await runOneChapter()
+    const subs = await db.subsections.where('projectId').equals(projectId).toArray()
+    const target = subs[0]
+    await db.subsections.update(target.id, { content: '', wordCount: 0, contentStatus: 'failed' })
+    const manuscriptStore = (await import('@/stores/manuscriptStore')).useManuscriptStore()
+    await manuscriptStore.loadManuscript(projectId)
+
+    mockAi.mockRejectedValueOnce(
+      new Error(
+        'Ollama GPU error: CUDA error: a PTX JIT compilation failed\n\nSet the Writer role to CPU in Settings > AI Providers.'
+      )
+    )
+    calls.length = 0
+    const failedReport = await gen.writeSceneInto({
+      projectId,
+      subsectionId: target.id,
+      instructions: '',
+      targetWords: 500,
+      onChunk: () => {}
+    })
+    expect(failedReport.failed).toBe(1)
+    expect(failedReport.written).toBe(0)
+    expect(failedReport.error).toMatch(/PTX JIT compilation failed/)
+    expect(gen.describeContinuation(failedReport)).toMatch(/PTX JIT compilation failed/)
+    const afterFailure = await db.subsections.get(target.id)
+    expect(String(afterFailure?.content || '').trim()).toBe('')
+
+    calls.length = 0
+    const retryReport = await gen.writeSceneInto({
+      projectId,
+      subsectionId: target.id,
+      instructions: '',
+      targetWords: 500,
+      onChunk: () => {}
+    })
+    expect(retryReport.written).toBe(1)
+    expect(retryReport.failed).toBe(0)
+    const afterRetry = await db.subsections.get(target.id)
+    expect(String(afterRetry?.content || '')).toContain('<p>')
+  }, 60_000)
+
+  it('continuation runs use a fresh identity and log continuation lifecycle rows', async () => {
+    const { gen, projectId } = await runOneChapter()
+    const firstRunId = calls.find((c) => c.opts.ledger)?.opts.ledger.runId
+    expect(firstRunId).toBeTruthy()
+    // Make one scene empty again and re-read it from the DB, so continueDrafting
+    // has a real scene to fill.
+    const subs = await db.subsections.where('projectId').equals(projectId).toArray()
+    const target = subs[0]
+    await db.subsections.update(target.id, { content: '', wordCount: 0, contentStatus: 'failed' })
+    const manuscriptStore = (await import('@/stores/manuscriptStore')).useManuscriptStore()
+    await manuscriptStore.loadManuscript(projectId)
+    calls.length = 0
+
+    const report = await gen.continueDrafting({ projectId, includeShort: false })
+    expect(report.written).toBe(1)
+    const continuationCalls = calls.filter((c) => c.opts.ledger)
+    expect(continuationCalls.length).toBeGreaterThan(0)
+    const identities = new Set(
+      continuationCalls.map(
+        (c) => `${c.opts.ledger.projectId}|${c.opts.ledger.runId}|${c.opts.ledger.checkpointId}`
+      )
+    )
+    expect(identities.size).toBe(1)
+    const [identity] = [...identities]
+    const [pid, runId, checkpointId] = identity.split('|')
+    expect(pid).toBe(String(projectId))
+    expect(runId).toMatch(/^cont-gen-/)
+    expect(checkpointId).toBe(runId)
+    expect(runId).not.toBe(firstRunId)
+    const steps = new Set(continuationCalls.map((c) => c.opts.ledger.step))
+    expect(steps.has('write-continuation')).toBe(true)
+    expect(steps.has('critique-scene')).toBe(true)
+
+    const rows = await db.generationCallLedger.where('runId').equals(runId).toArray()
+    const lifecycle = rows.filter((r) => r.feature === 'run_lifecycle').map((r) => r.step)
+    expect(lifecycle).toContain('continuation-start')
+    expect(lifecycle).toContain('continuation-end')
+  }, 60_000)
 })

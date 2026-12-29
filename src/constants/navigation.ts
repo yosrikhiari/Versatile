@@ -64,6 +64,18 @@ export const NAV_GROUPS: NavGroup[] = [
         panel: 'voice-lab',
         icon: 'message-square',
         keywords: ['style', 'author', 'tone']
+      },
+      {
+        label: 'Writing Rules',
+        panel: 'writing-rules',
+        icon: 'shield-check',
+        keywords: ['rules', 'style', 'constraints', 'expression', 'preview', 'voice', 'quality']
+      },
+      {
+        label: 'Evidence',
+        panel: 'evidence',
+        icon: 'clipboard-list',
+        keywords: ['findings', 'analysis', 'provenance', 'source', 'book', 'evidence']
       }
     ]
   },
@@ -128,6 +140,18 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** Pinned below the grouped panels — tools rather than writing surfaces. */
 export const SYSTEM_ITEMS: NavItem[] = [
+  {
+    label: 'Status',
+    panel: 'status',
+    icon: 'activity',
+    keywords: ['diagnostic', 'hub', 'health', 'runs', 'queue', 'budget', 'review']
+  },
+  {
+    label: 'Knowledge',
+    panel: 'knowledge',
+    icon: 'database',
+    keywords: ['kb', 'sources', 'retrieval', 'recall', 'trace', 'index', 'archive']
+  },
   { label: 'Costs', panel: 'cost-dashboard', icon: 'dollar-sign', keywords: ['spend', 'tokens'] },
   { label: 'Research', panel: 'research', icon: 'search', keywords: ['notes', 'sources'] },
   { label: 'Archive', panel: 'archive', icon: 'archive', keywords: ['history', 'snapshots'] },

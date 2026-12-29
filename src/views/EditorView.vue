@@ -1,6 +1,6 @@
 <script setup>
 import { ref, provide, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useFlowSession } from '../composables/useFlowSession'
 import { useKeyboardShortcuts } from '../composables/useKeyboardShortcuts'
 import { useAppInitialization } from '../composables/useAppInitialization'
@@ -26,6 +26,10 @@ import ResearchPanel from '../components/research/ResearchPanel.vue'
 import RelatedPanel from '../components/storybible/RelatedPanel.vue'
 import StoryGeneratorPanel from '../components/story/StoryGeneratorPanel.vue'
 import VoiceLabPanel from '../components/voice-lab/VoiceLabPanel.vue'
+import WritingRulePreviewPanel from '../components/writing-rules/WritingRulePreviewPanel.vue'
+import AnalysisEvidencePanel from '../components/analysis/AnalysisEvidencePanel.vue'
+import KnowledgePanel from '../components/knowledge/KnowledgePanel.vue'
+import ProjectStatusPanel from '../components/status/ProjectStatusPanel.vue'
 import StoryShapePanel from '../components/storyshape/StoryShapePanel.vue'
 import ConsistencyPanel from '../components/consistency/ConsistencyPanel.vue'
 import OrchestrationPanel from '../components/orchestration/OrchestrationPanel.vue'
@@ -45,6 +49,7 @@ import { useStoryBibleStore } from '../stores/storyBibleStore'
 import { useCharacterChatStore } from '../stores/characterChatStore'
 
 const route = useRoute()
+const router = useRouter()
 const timer = useFlowSession()
 
 const showSettingsModal = ref(false)
@@ -259,6 +264,15 @@ function handleOrchestrationNavigate(panel) {
   if (panel === 'story-generator') appShell.value?.toggleStoryGenerator()
 }
 
+function handleStatusNavigate(to) {
+  if (typeof to !== 'string') return
+  const panelMatch = /[?&]panel=([^&#]+)/.exec(to)
+  if (panelMatch) {
+    appShell.value?.openPanel(decodeURIComponent(panelMatch[1]))
+  }
+  if (to !== route.fullPath) router.push(to)
+}
+
 function handleConsistencyNavigate(action) {
   if (action.type === 'open-bible') {
     navigateFindingTo(appShell.value?.toggleStoryBible, action.payload)
@@ -465,6 +479,18 @@ function onCharacterChatClose() {
       </template>
       <template #voice-lab>
         <VoiceLabPanel />
+      </template>
+      <template #writing-rules>
+        <WritingRulePreviewPanel />
+      </template>
+      <template #evidence>
+        <AnalysisEvidencePanel @navigate="handleConsistencyNavigate" />
+      </template>
+      <template #knowledge>
+        <KnowledgePanel />
+      </template>
+      <template #status>
+        <ProjectStatusPanel @navigate="handleStatusNavigate" />
       </template>
       <template #related>
         <RelatedPanel @navigate="handleStoryNavigate" />

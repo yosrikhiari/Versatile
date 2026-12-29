@@ -22,6 +22,7 @@ export interface GenerationCallFilter {
   feature?: string | null
   phase?: string | null
   status?: GenerationCallRecord['status'] | null
+  pauseReason?: GenerationCallRecord['pauseReason'] | null
   limit?: number
 }
 
@@ -108,6 +109,26 @@ export async function getGenerationRun(runId: string): Promise<GenerationCallRow
   return rows
 }
 
+/**
+ * Single filter predicate shared by listing and summaries so the two can never
+ * disagree about which rows a filter selects. `limit` is a presentation concern
+ * and is not applied here.
+ */
+function matchesFilter(row: GenerationCallRow, filter: GenerationCallFilter): boolean {
+  if (filter.projectId != null && row.projectId !== filter.projectId) return false
+  if (filter.runId != null && row.runId !== filter.runId) return false
+  if (filter.chapterId != null && row.chapterId !== filter.chapterId) return false
+  if (filter.sceneId != null && row.sceneId !== filter.sceneId) return false
+  if (filter.step != null && row.step !== filter.step) return false
+  if (filter.provider != null && row.provider !== filter.provider) return false
+  if (filter.model != null && row.model !== filter.model) return false
+  if (filter.feature != null && row.feature !== filter.feature) return false
+  if (filter.phase != null && row.phase !== filter.phase) return false
+  if (filter.status != null && row.status !== filter.status) return false
+  if (filter.pauseReason != null && row.pauseReason !== filter.pauseReason) return false
+  return true
+}
+
 export async function listGenerationCallsByProject(
   projectId: string | number,
   filter: Omit<GenerationCallFilter, 'projectId'> = {}
@@ -118,15 +139,8 @@ export async function listGenerationCallsByProject(
     .equals(projectId)
     .sortBy('timestamp')) as GenerationCallRow[]
 
-  if (filter.runId != null) rows = rows.filter((r) => r.runId === filter.runId)
-  if (filter.chapterId != null) rows = rows.filter((r) => r.chapterId === filter.chapterId)
-  if (filter.sceneId != null) rows = rows.filter((r) => r.sceneId === filter.sceneId)
-  if (filter.step != null) rows = rows.filter((r) => r.step === filter.step)
-  if (filter.provider != null) rows = rows.filter((r) => r.provider === filter.provider)
-  if (filter.model != null) rows = rows.filter((r) => r.model === filter.model)
-  if (filter.feature != null) rows = rows.filter((r) => r.feature === filter.feature)
-  if (filter.phase != null) rows = rows.filter((r) => r.phase === filter.phase)
-  if (filter.status != null) rows = rows.filter((r) => r.status === filter.status)
+  const fullFilter: GenerationCallFilter = { ...filter, projectId }
+  rows = rows.filter((r) => matchesFilter(r, fullFilter))
 
   rows = rows.reverse() // newest first for UI
   if (typeof filter.limit === 'number' && filter.limit >= 0) rows = rows.slice(0, filter.limit)
@@ -138,18 +152,17 @@ export async function summarizeGenerationCalls(
 ): Promise<GenerationCallSummary> {
   let rows: GenerationCallRow[]
   if (filter.projectId != null) {
-    rows = await listGenerationCallsByProject(filter.projectId, { ...filter, limit: undefined })
+    rows = (await db.generationCallLedger
+      .where('projectId')
+      .equals(filter.projectId)
+      .toArray()) as GenerationCallRow[]
   } else if (filter.runId != null) {
     rows = await getGenerationRun(filter.runId)
   } else {
     rows = (await db.generationCallLedger.toArray()) as GenerationCallRow[]
   }
 
-  // listByProject returns newest-first; order does not affect summary
-  if (filter.runId != null && filter.projectId == null) {
-    if (filter.step != null) rows = rows.filter((r) => r.step === filter.step)
-    if (filter.status != null) rows = rows.filter((r) => r.status === filter.status)
-  }
+  rows = rows.filter((r) => matchesFilter(r, filter))
 
   const summary: GenerationCallSummary = {
     totalCalls: rows.length,

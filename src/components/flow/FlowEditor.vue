@@ -139,6 +139,15 @@ const activeContent = computed(() => {
   return projectStore.documentContent
 })
 
+// Live generation prose is streamed into the open scene row in memory only
+// until the scene's gate + commit complete. Say so instead of showing prose
+// that a reload would lose.
+const isDraftingUnsaved = computed(
+  () =>
+    !!manuscriptStore.activeSubsectionId &&
+    manuscriptStore.activeSubsection?.contentStatus === 'generating'
+)
+
 const contentSize = ref(0)
 const contentSizeWarning = computed(() => {
   const size = contentSize.value
@@ -385,7 +394,17 @@ defineExpose({
     <FlowTimer v-if="flow.isRunning.value" @open-settings="emit('open-settings')" />
 
     <div
-      v-if="isSaving"
+      v-if="isDraftingUnsaved"
+      class="absolute bottom-3 right-4 text-2xs text-warning font-ui flex items-center gap-1.5"
+      data-test="draft-unsaved-indicator"
+      role="status"
+    >
+      <BaseIcon name="loader-2" :size="10" class="animate-spin" />
+      <span class="tracking-wide">Drafting — not saved yet</span>
+    </div>
+
+    <div
+      v-else-if="isSaving"
       class="absolute bottom-3 right-4 text-2xs text-text-hint font-ui flex items-center gap-1.5"
     >
       <BaseIcon name="loader-2" :size="10" class="animate-spin" />

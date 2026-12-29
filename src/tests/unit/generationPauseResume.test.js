@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { getPauseReasonCard } from '@/services/generation/pauseReason'
 
@@ -22,11 +22,21 @@ describe('pauseReason cards (P1.6)', () => {
 })
 
 describe('runLock (P1.6)', () => {
+  const originalNavigator = globalThis.navigator
+
   beforeEach(() => {
     vi.resetModules()
   })
 
-  it('blocks duplicate acquire in same tab', async () => {
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: originalNavigator,
+      configurable: true,
+      writable: true
+    })
+  })
+
+  it('is idempotent for same tab owner', async () => {
     const { acquireRunLock, releaseRunLock } = await import('@/services/generation/runLock')
     releaseRunLock('p-lock')
     const a = await acquireRunLock('p-lock')
@@ -34,6 +44,39 @@ describe('runLock (P1.6)', () => {
     expect(a.acquired).toBe(true)
     expect(b.acquired).toBe(true) // same-tab idempotent
     b.release()
+    a.release()
+  })
+
+  it('blocks duplicate acquire across tabs when Web Lock is unavailable', async () => {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        locks: {
+          request: vi.fn(async (_name, _opts, cb) => cb(null))
+        }
+      },
+      configurable: true,
+      writable: true
+    })
+    const { acquireRunLock } = await import('@/services/generation/runLock')
+    const a = await acquireRunLock('p-cross-tab')
+    expect(a.acquired).toBe(false)
+  })
+
+  it('fails open when Web Locks API throws (best-effort)', async () => {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        locks: {
+          request: vi.fn(async () => {
+            throw new Error('locks down')
+          })
+        }
+      },
+      configurable: true,
+      writable: true
+    })
+    const { acquireRunLock } = await import('@/services/generation/runLock')
+    const a = await acquireRunLock('p-fail-open')
+    expect(a.acquired).toBe(true)
     a.release()
   })
 })
@@ -164,5 +207,134 @@ describe('pause reason UI (P1.6)', () => {
     expect(wrapper.text()).toContain('Impact')
     expect(wrapper.text()).toContain('Next action')
     expect(wrapper.find('[data-test="run-continue-btn"]').exists()).toBe(true)
+  })
+
+  it('GenerationRunView emits open-panel for pause deep link', async () => {
+    const GenerationRunView = (await import('@/components/story/GenerationRunView.vue')).default
+    const generator = {
+      phase: { value: 'paused' },
+      error: { value: null },
+      progress: { statusText: '' },
+      pauseReason: { value: 'provider_error' },
+      pauseDetail: { value: '503 upstream' },
+      pauseRequested: { value: false },
+      isCancelling: { value: false },
+      canPause: { value: false },
+      pause: vi.fn(),
+      continueGeneration: vi.fn(),
+      syncPreview: { value: [] },
+      skipContinuityFixes: null,
+      continuityFixesActive: { value: false },
+      continuityFixesSkipped: { value: false }
+    }
+    const run = {
+      generator,
+      isActive: { value: true },
+      currentScene: { value: 1 },
+      totalScenes: { value: 3 },
+      reset: vi.fn()
+    }
+    const wrapper = mount(GenerationRunView, {
+      props: { run, sceneEval: {}, testPrefix: 'run' },
+      global: { stubs: baseStubs }
+    })
+    const deepLinkBtn = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Check AI settings'))
+    expect(deepLinkBtn).toBeTruthy()
+    await deepLinkBtn.trigger('click')
+    expect(wrapper.emitted('open-panel')).toBeTruthy()
+    expect(wrapper.emitted('open-panel')[0]).toEqual(['settings'])
+  })
+
+  it('GenerationSetupView emits open-panel for resumable deep link', async () => {
+    const GenerationSetupView = (await import('@/components/story/GenerationSetupView.vue')).default
+    const wrapper = mount(GenerationSetupView, {
+      props: {
+        resumable: {
+          written: 2,
+          total: 5,
+          pauseReason: 'budget_limit',
+          pauseDetail: 'Budget cap reached'
+        },
+        testPrefix: 'gen'
+      },
+      global: { stubs: baseStubs }
+    })
+    const deepLinkBtn = wrapper.findAll('button').find((b) => b.text().includes('View usage'))
+    expect(deepLinkBtn).toBeTruthy()
+    await deepLinkBtn.trigger('click')
+    expect(wrapper.emitted('open-panel')).toBeTruthy()
+    expect(wrapper.emitted('open-panel')[0]).toEqual(['cost'])
+  })
+})
+
+describe('useGenerationRunController resume conflict (P1.6)', () => {
+  it('surfaces resumeError and refreshes resumable card on duplicate-active-run', async () => {
+    const { useGenerationRunController } =
+      await import('@/composables/generation/useGenerationRunController')
+    const generator = {
+      resumeGeneration: vi.fn(async () => ({ resumed: false, reason: 'duplicate-active-run' })),
+      getResumableRun: vi.fn(async () => ({
+        written: 1,
+        total: 3,
+        runId: 'r1',
+        checkpointId: 'c1'
+      })),
+      confirmSync: vi.fn(),
+      approveScene: vi.fn(),
+      rejectScene: vi.fn()
+    }
+    const deps = {
+      projectStore: { currentProjectId: 'p1' },
+      manuscriptStore: {},
+      storyDocuments: {},
+      sceneEval: { reset: vi.fn() },
+      exportAsText: vi.fn(),
+      exportAsMarkdown: vi.fn(),
+      exportTitle: 'Generated Story',
+      selectedSceneIndex: { value: null },
+      saveStatus: { value: null }
+    }
+    const ctrl = useGenerationRunController(generator, deps)
+    await ctrl.resume()
+    expect(generator.resumeGeneration).toHaveBeenCalled()
+    expect(ctrl.resumeError.value).toContain('active generation run')
+    expect(ctrl.resumableRun.value).toMatchObject({ runId: 'r1', checkpointId: 'c1' })
+  })
+
+  it('surfaces resumeError and restores card for non-duplicate resume failures', async () => {
+    const { useGenerationRunController } =
+      await import('@/composables/generation/useGenerationRunController')
+    const generator = {
+      resumeGeneration: vi.fn(async () => ({
+        resumed: false,
+        reason: 'subsection-count-mismatch'
+      })),
+      getResumableRun: vi.fn(async () => ({
+        written: 2,
+        total: 5,
+        runId: 'r2',
+        checkpointId: 'c2'
+      })),
+      confirmSync: vi.fn(),
+      approveScene: vi.fn(),
+      rejectScene: vi.fn()
+    }
+    const deps = {
+      projectStore: { currentProjectId: 'p1' },
+      manuscriptStore: {},
+      storyDocuments: {},
+      sceneEval: { reset: vi.fn() },
+      exportAsText: vi.fn(),
+      exportAsMarkdown: vi.fn(),
+      exportTitle: 'Generated Story',
+      selectedSceneIndex: { value: null },
+      saveStatus: { value: null }
+    }
+    const ctrl = useGenerationRunController(generator, deps)
+    await ctrl.resume()
+    expect(ctrl.resumeError.value).toMatch(/manuscript structure changed/i)
+    expect(ctrl.resumableRun.value).toMatchObject({ runId: 'r2', checkpointId: 'c2' })
   })
 })

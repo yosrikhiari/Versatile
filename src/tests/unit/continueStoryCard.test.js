@@ -108,4 +108,26 @@ describe('ContinueStoryCard', () => {
     expect(w.text()).toContain('8 not reached')
     expect(w.text()).toContain('stopped: size ceiling')
   })
+
+  it('shows the failure cause and retries the same empty scene', async () => {
+    const w = mount(ContinueStoryCard, {
+      props: {
+        survey: makeSurvey({ written: 0, empty: 1 }),
+        report: {
+          written: 0,
+          failed: 1,
+          remaining: 0,
+          words: 0,
+          error: 'Ollama GPU error: CUDA error: a PTX JIT compilation failed'
+        },
+        reportLabel:
+          '0 scene(s) written · 1 failed — Ollama GPU error: CUDA error: a PTX JIT compilation failed'
+      }
+    })
+    expect(w.find('[data-test="continuation-error"]').text()).toContain('CUDA error')
+    const retry = w.find('[data-test="continuation-retry"]')
+    expect(retry.exists()).toBe(true)
+    await retry.trigger('click')
+    expect(w.emitted('continue')[0][0]).toEqual({ includeShort: false })
+  })
 })

@@ -72,6 +72,9 @@ type SceneHandle = {
   prose: string
   dirty: boolean
   lastFlush: number
+  /** Row state before this draft touched it, so abandon can undo a flushed preview. */
+  previous: { content: unknown; wordCount: unknown; contentStatus: unknown } | null
+  wrote: boolean
 }
 
 export class LiveDraftBridge {
@@ -121,7 +124,15 @@ export class LiveDraftBridge {
       sectionId: sectionId ?? row?.sectionId ?? null,
       prose: '',
       dirty: false,
-      lastFlush: 0
+      lastFlush: 0,
+      previous: row
+        ? {
+            content: row.content,
+            wordCount: row.wordCount,
+            contentStatus: row.contentStatus
+          }
+        : null,
+      wrote: false
     })
     this.refocus()
   }
@@ -150,7 +161,11 @@ export class LiveDraftBridge {
 
   /** Drop a scene without writing (a failed or aborted attempt). */
   abandon(subsectionId: any) {
-    this.active.delete(subsectionId)
+    const handle = this.active.get(subsectionId)
+    if (handle) {
+      this.restore(handle)
+      this.active.delete(subsectionId)
+    }
     if (this.focusedId === subsectionId) this.focusedId = null
     this.refocus()
   }
@@ -180,6 +195,7 @@ export class LiveDraftBridge {
       clearTimeout(this.timer)
       this.timer = null
     }
+    for (const handle of this.active.values()) this.restore(handle)
     this.active.clear()
     this.focusedId = null
     this.placedId = null
@@ -254,5 +270,22 @@ export class LiveDraftBridge {
     row.content = proseToHtml(handle.prose)
     row.wordCount = countProseWords(handle.prose)
     row.contentStatus = 'generating'
+    handle.wrote = true
+  }
+
+  /**
+   * Undo a flushed preview on a failed/aborted attempt. The row is mutated
+   * in memory in place, so without this the editor kept showing prose that was
+   * never persisted — indistinguishable from saved work after a reload.
+   */
+  private restore(handle: SceneHandle) {
+    if (!handle.wrote || !handle.previous) return
+    const row = this.findRow(handle.subsectionId)
+    if (!row) return
+    row.content = handle.previous.content
+    row.wordCount = handle.previous.wordCount
+    row.contentStatus = handle.previous.contentStatus
+    handle.wrote = false
+    handle.dirty = false
   }
 }

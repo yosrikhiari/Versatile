@@ -10,8 +10,11 @@ import { computeComplexityLevel } from '../config/modelRouting'
 import { buildSceneContext } from '../services/sceneContextService'
 import { usePromptBuilder } from './usePromptBuilder'
 import { summarizeLog } from '../utils/promptUtils'
+import { loadCompiledWritingRules } from '../services/writingRuleContext'
+import { useSettingsStore } from '../stores/settingsStore'
 import { fitSceneContext } from '../services/ai/contextBudget'
 import { guardScene } from '../guardrails/integration/composableGuardrails'
+import { parseResearchCitations } from '../services/ragCitationInjector'
 import { REFUSAL_PATTERNS } from '../guardrails/guards/contentSafetyGuard'
 import { countProseWords } from './generation/writing/liveDraft'
 import type { SceneBrief, StoryArc, ChunkHandler, WrittenScene } from './generation/types'
@@ -20,6 +23,14 @@ import type { SceneBrief, StoryArc, ChunkHandler, WrittenScene } from './generat
 // BPE-backed countTokens(): these formulas size the *request* budget with their
 // own clamps/offsets, and swapping estimators would change generation params.
 const WORDS_TO_TOKENS_RATIO = 1.8
+
+/** Optional ledger metadata carrying truthful research-citation provenance. */
+function buildResearchLedgerMeta(embeddingContext: unknown): Record<string, unknown> | undefined {
+  const researchCitations = parseResearchCitations(
+    typeof embeddingContext === 'string' ? embeddingContext : ''
+  )
+  return researchCitations.length ? { researchCitations } : undefined
+}
 
 // Schema for the metadata-extraction pass (call 2). Extractive, not generative:
 // the prose already exists, so a small local model does this well even though it
@@ -597,8 +608,21 @@ async function extractSceneMetadata(
   {
     entityContext,
     signal,
-    sessionBudget
-  }: { entityContext?: any; signal?: any; sessionBudget?: SessionBudget | null } = {}
+    sessionBudget,
+    ledger
+  }: {
+    entityContext?: any
+    signal?: any
+    sessionBudget?: SessionBudget | null
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
+  } = {}
 ) {
   const full = String(prose || '')
   if (!full.trim()) return { ...EMPTY_METADATA, metadataStatus: 'skipped' as const }
@@ -609,7 +633,7 @@ async function extractSceneMetadata(
     // Sequential on purpose: `providerGate` allows one in-flight Ollama request,
     // so firing these concurrently would only queue them behind each other while
     // holding the foreground slot away from the next scene's prose.
-    parts.push(await extractMetadataChunk(chunk, { entityContext, signal, sessionBudget }))
+    parts.push(await extractMetadataChunk(chunk, { entityContext, signal, sessionBudget, ledger }))
   }
   return mergeSceneMetadata(parts)
 }
@@ -619,8 +643,21 @@ async function extractMetadataChunk(
   {
     entityContext,
     signal,
-    sessionBudget
-  }: { entityContext?: any; signal?: any; sessionBudget?: SessionBudget | null } = {}
+    sessionBudget,
+    ledger
+  }: {
+    entityContext?: any
+    signal?: any
+    sessionBudget?: SessionBudget | null
+    ledger?: {
+      projectId?: string | number | null
+      runId?: string | null
+      checkpointId?: string | null
+      chapterId?: string | number | null
+      sceneId?: string | number | null
+      step?: string | null
+    }
+  } = {}
 ) {
   const prompt = `Read this scene and extract structured metadata about it. Do not rewrite or summarize the prose beyond the one-sentence summary field.
 
@@ -660,7 +697,17 @@ Extract:
         // The utility lane wins where such calls run CONSECUTIVELY (planning,
         // spine, network): one swap amortised over a dozen calls.
         signal,
-        sessionBudget
+        sessionBudget,
+        ledger: ledger
+          ? {
+              projectId: ledger.projectId ?? useProjectStore().currentProjectId ?? null,
+              runId: ledger.runId ?? null,
+              checkpointId: ledger.checkpointId ?? null,
+              chapterId: ledger.chapterId ?? null,
+              sceneId: ledger.sceneId ?? null,
+              step: ledger.step ?? 'scene-metadata'
+            }
+          : undefined
       }
     )
     return { ...EMPTY_METADATA, ...meta, metadataStatus: 'ok' as const }
@@ -730,6 +777,8 @@ export function useStoryWriter() {
       const voiceInstruction = profileResult?.voiceInstruction || styleGuide || FALLBACK_VOICE
       const profileStyleGuide = profileResult?.styleGuide || ''
 
+      const researchMeta = buildResearchLedgerMeta(embeddingContext)
+
       const sceneContext =
         (completedScenes?.length ?? 0) > 0
           ? buildSceneContext({
@@ -775,11 +824,18 @@ export function useStoryWriter() {
       })
       const personaSection = personaBlock ? `\n${personaBlock}\n` : ''
 
+      const settingsStore = useSettingsStore()
+      const ruleContext = await loadCompiledWritingRules({
+        projectId: projectStore.currentProjectId,
+        enabled: settingsStore.writingRulesEnabled
+      })
+      const writingRuleBlock = ruleContext.promptBlock ? `\n${ruleContext.promptBlock}\n` : ''
+
       const systemPrompt = `${activePrompts.writer}${activeCraftRules}${personaSection}
 
 ${PROSE_STYLE_GUIDE}
 ${profileStyleGuide ? `\n${profileStyleGuide}\n` : ''}
-
+${writingRuleBlock}
 ${voiceConstraint}${voiceInstruction}
 
 ${antiPatterns ? antiPatterns + '\n' : ''}
@@ -888,7 +944,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
               checkpointId: ledger?.checkpointId ?? null,
               chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
               sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-              step: ledger?.step ?? 'write-scene'
+              step: ledger?.step ?? 'write-scene',
+              meta: researchMeta
             }
           }
         )
@@ -904,7 +961,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
             checkpointId: ledger?.checkpointId ?? null,
             chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
             sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-            step: ledger?.step ?? 'write-scene'
+            step: ledger?.step ?? 'write-scene',
+            meta: researchMeta
           }
         })
       }
@@ -992,6 +1050,8 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
       const voiceInstruction = profileResult?.voiceInstruction || styleGuide || FALLBACK_VOICE
       const profileStyleGuide = profileResult?.styleGuide || ''
 
+      const researchMeta = buildResearchLedgerMeta(embeddingContext)
+
       const sceneContext =
         (completedScenes?.length ?? 0) > 0
           ? buildSceneContext({
@@ -1035,19 +1095,26 @@ Write ONLY the prose for scene ${sceneId}. Start writing immediately.`
         tone: storyArc?.tone
       })
       const { buildSystemPrompt } = usePromptBuilder()
-      const systemPrompt = buildSystemPrompt({
-        categoryType,
-        voiceInstruction,
-        antiPatterns,
-        activeCraftRules,
-        pastEvalResults: pastEvalResults ?? null,
-        proseStyleGuide: PROSE_STYLE_GUIDE,
-        focusInstructions,
-        profileStyleGuide,
-        voiceConstraint,
-        promptOverrides: projectStore.promptOverrides,
-        personaBlock
+      const settingsStore = useSettingsStore()
+      const ruleContext = await loadCompiledWritingRules({
+        projectId: projectStore.currentProjectId,
+        enabled: settingsStore.writingRulesEnabled
       })
+      const writingRuleBlock = ruleContext.promptBlock ? `\n${ruleContext.promptBlock}\n` : ''
+      const systemPrompt =
+        buildSystemPrompt({
+          categoryType,
+          voiceInstruction,
+          antiPatterns,
+          activeCraftRules,
+          pastEvalResults: pastEvalResults ?? null,
+          proseStyleGuide: PROSE_STYLE_GUIDE,
+          focusInstructions,
+          profileStyleGuide,
+          voiceConstraint,
+          promptOverrides: projectStore.promptOverrides,
+          personaBlock
+        }) + writingRuleBlock
 
       const logSummary = summarizeLog(chapterLog)
 
@@ -1219,7 +1286,8 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
               checkpointId: ledger?.checkpointId ?? null,
               chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
               sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-              step: ledger?.step ?? 'write-scene'
+              step: ledger?.step ?? 'write-scene',
+              meta: researchMeta
             }
           }
         )
@@ -1237,7 +1305,8 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
             checkpointId: ledger?.checkpointId ?? null,
             chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
             sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
-            step: ledger?.step ?? 'write-scene'
+            step: ledger?.step ?? 'write-scene',
+            meta: researchMeta
           }
         })
       }
@@ -1328,7 +1397,15 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
       const structured = await extractSceneMetadata(prose, {
         entityContext: existingEntitiesJson,
         signal,
-        sessionBudget: _sessionBudget
+        sessionBudget: _sessionBudget,
+        ledger: {
+          projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+          runId: ledger?.runId ?? null,
+          checkpointId: ledger?.checkpointId ?? null,
+          chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+          sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+          step: 'scene-metadata'
+        }
       })
 
       // Data-commit boundary: entity/relationship/fact/safety checks run over
@@ -1357,7 +1434,15 @@ Write the scene now as prose. Output ONLY the scene text — no JSON, no heading
         const structured = await extractSceneMetadata(prose, {
           entityContext: existingEntitiesJson,
           signal,
-          sessionBudget: _sessionBudget
+          sessionBudget: _sessionBudget,
+          ledger: {
+            projectId: ledger?.projectId ?? useProjectStore().currentProjectId ?? null,
+            runId: ledger?.runId ?? null,
+            checkpointId: ledger?.checkpointId ?? null,
+            chapterId: ledger?.chapterId ?? sceneBrief?.sectionIndex ?? null,
+            sceneId: ledger?.sceneId ?? sceneBrief?.id ?? null,
+            step: 'scene-metadata'
+          }
         }).catch(() => ({ ...EMPTY_METADATA, metadataStatus: 'failed' as const }))
         return { prose, structured: { ...structured, prose } }
       }

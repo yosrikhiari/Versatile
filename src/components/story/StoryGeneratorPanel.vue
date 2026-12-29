@@ -903,6 +903,7 @@ onBeforeUnmount(() => {
               show-continuity-fixes
               test-prefix="chapter"
               :resumable="chapterResumableRun"
+              :resume-error="chapterRun.resumeError.value"
               :research="researchState"
               :spark-context="sparkContext"
               :spark-context-label="sparkContextLabel"
@@ -993,6 +994,7 @@ onBeforeUnmount(() => {
               v-model:continuity-fixes="continuityFixesEnabled"
               show-continuity-fixes
               :resumable="resumableRun"
+              :resume-error="volumeRun.resumeError.value"
               :research="researchState"
               :spark-context="sparkContext"
               :spark-context-label="sparkContextLabel"
@@ -1005,6 +1007,7 @@ onBeforeUnmount(() => {
               "
               :disabled="!hasSynopsis || volumeGenerator.phase.value !== 'idle'"
               :footnote="bibleFootnote"
+              test-prefix="volume"
               @resume="handleVolumeResume"
               @discard-resume="handleDiscardResumable"
               @open-panel="handleOpenPanel"
@@ -1065,6 +1068,7 @@ onBeforeUnmount(() => {
           :save-status="saveStatus"
           :plan-label="mode === MODE_SCENE ? 'Scene' : mode === MODE_CHAPTER ? 'Chapter' : 'Arc'"
           failed-title="Generation failed"
+          test-prefix="volume"
           consistency-hint="Comparing character and location depictions across all scenes"
           :plan-context="planContext"
           @open-chapters="emit('openChapters')"

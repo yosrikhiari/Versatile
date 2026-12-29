@@ -574,5 +574,63 @@ export const SCHEMA_VERSIONS = [
       generationCallLedger:
         '++id, projectId, runId, checkpointId, chapterId, sceneId, step, provider, model, feature, phase, status, timestamp, [projectId+timestamp], [projectId+runId], [runId+timestamp]'
     }
+  },
+  // v62 (2026-12-04): writing rule packs, rules, and voice examples (local-only).
+  // P2.1: normalized style/voice rule storage for the Writing Quality plan.
+  // Scoped (global/project/style_asset), versioned, provenance-bearing; no sync.
+  {
+    version: 62,
+    stores: {
+      writingRulePacks:
+        '++id, projectId, styleAssetId, scope, enabled, precedence, updatedAt, [projectId+scope], [projectId+enabled]',
+      writingRules:
+        '++id, packId, key, kind, mode, severity, enabled, updatedAt, [packId+enabled], [packId+key]',
+      voiceExamples:
+        '++id, packId, projectId, styleAssetId, scope, enabled, updatedAt, [projectId+scope], [projectId+enabled], [packId+enabled]'
+    }
+  },
+  // v63 (2026-12-22): durable voice-eval records (local-only, P2.7).
+  // Stores reproducible operator records: fixtures, revisions, model/settings,
+  // outputs, deterministic findings and optional de-identified human judgments.
+  // Deliberately NOT in SYNC_ENTITIES (local diagnostic data; no authorship scores).
+  {
+    version: 63,
+    stores: {
+      voiceEvalRecords: 'id, projectId, createdAt, kind, suite, [projectId+createdAt]'
+    }
+  },
+  // v64 (2026-12-29): analysis evidence runs/findings and promote drafts
+  // (local-only, P3). Findings keep explicit evidenceStatus + provenance refs;
+  // promote drafts are reviewed before any canonical write. Not synced.
+  {
+    version: 64,
+    stores: {
+      analysisRuns: '++id, projectId, runId, kind, status, createdAt, [projectId+createdAt]',
+      analysisFindings:
+        '++id, projectId, runId, kind, evidenceStatus, createdAt, updatedAt, [projectId+evidenceStatus], [projectId+runId], [projectId+createdAt]',
+      promoteDrafts:
+        'draftId, projectId, applyKey, targetKind, status, createdAt, updatedAt, [projectId+status], [projectId+applyKey]'
+    }
+  },
+  // v65 (2026-12-29): KB ingestion/index jobs and explicitly persisted
+  // retrieval traces (local-only, P4). Document lifecycle fields live on
+  // researchDocuments; source blobs use OPFS when available with an IDB
+  // fallback. Traces never persist chunk text by default. Not synced.
+  {
+    version: 65,
+    stores: {
+      knowledgeJobs:
+        '++id, projectId, documentId, kind, status, createdAt, updatedAt, [projectId+status], [projectId+documentId]',
+      retrievalTraces: '++id, projectId, query, createdAt, [projectId+createdAt]'
+    }
+  },
+  // v66 (2026-12-29): add [projectId+createdAt] to knowledgeJobs so job history
+  // reads newest-first through an index cursor instead of toArray()+sort.
+  {
+    version: 66,
+    stores: {
+      knowledgeJobs:
+        '++id, projectId, documentId, kind, status, createdAt, updatedAt, [projectId+status], [projectId+documentId], [projectId+createdAt]'
+    }
   }
 ]

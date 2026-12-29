@@ -28,10 +28,12 @@ interface CostLogEntry {
   sceneId?: string | number | null
   step?: string | null
   status?: string | null
+  pauseReason?: import('../types/writingQuality').PauseReason | null
   tokensState?: 'known' | 'unknown' | 'not_applicable' | null
   costState?: 'known' | 'unknown' | 'not_applicable' | null
   cacheState?: 'known' | 'unknown' | 'not_applicable' | null
   cacheHit?: boolean | null
+  meta?: Record<string, unknown>
 }
 
 interface BreakdownEntry {
@@ -81,14 +83,22 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       sceneId?: string | number | null
       step?: string | null
       status?: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'resumed'
+      pauseReason?: import('../types/writingQuality').PauseReason | null
       durationMs?: number | null
       error?: string | null
       cacheHit?: boolean | null
       cacheState?: 'known' | 'unknown' | 'not_applicable'
+      meta?: Record<string, unknown>
     }
   ) {
     const timestamp = Date.now()
-    sessionEntries.value.push({ id: nextId++, timestamp, ...entry, source: 'session' })
+    sessionEntries.value.push({
+      id: nextId++,
+      timestamp,
+      ...entry,
+      ...(ledger?.meta ? { meta: ledger.meta } : {}),
+      source: 'session'
+    })
     // Legacy localStorage is read-only/compat only; new data goes to the generation call ledger.
     void appendGenerationCall({
       projectId: ledger?.projectId ?? null,
@@ -97,6 +107,7 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       chapterId: ledger?.chapterId ?? null,
       sceneId: ledger?.sceneId ?? null,
       step: ledger?.step ?? null,
+      meta: ledger?.meta,
       provider: entry.provider ?? null,
       model: entry.model ?? null,
       feature: entry.feature ?? null,
@@ -113,6 +124,7 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       cacheHit: ledger?.cacheHit ?? null,
       cacheState: ledger?.cacheState ?? 'unknown',
       status: ledger?.status ?? 'succeeded',
+      pauseReason: ledger?.pauseReason ?? null,
       durationMs: ledger?.durationMs ?? null,
       error: ledger?.error ?? null,
       timestamp
@@ -253,7 +265,8 @@ export const useCostTrackingStore = defineStore('costTracking', () => {
       tokensState: (r.tokensState as CostLogEntry['tokensState']) ?? null,
       costState: (r.costState as CostLogEntry['costState']) ?? null,
       cacheState: (r.cacheState as CostLogEntry['cacheState']) ?? null,
-      cacheHit: r.cacheHit ?? null
+      cacheHit: r.cacheHit ?? null,
+      meta: r.meta
     }))
     dataSource.value = 'ledger'
   }

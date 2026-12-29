@@ -89,7 +89,20 @@ function fallbackSpineEntry(chapter: any) {
 // cancelled stage that cannot forward it does not stop — it keeps working
 // through the remaining chapters on the provider slot the next stage is queued
 // for, which is what makes an abandoned stage expensive rather than merely wrong.
-async function generateSpine(chapters: any, storyArc: any, onEntryDone: any, signal?: AbortSignal) {
+async function generateSpine(
+  chapters: any,
+  storyArc: any,
+  onEntryDone: any,
+  signal?: AbortSignal,
+  ledger?: {
+    projectId?: string | number | null
+    runId?: string | null
+    checkpointId?: string | null
+    chapterId?: string | number | null
+    sceneId?: string | number | null
+    step?: string | null
+  }
+) {
   const spine = new Array(chapters.length)
   let completed = 0
 
@@ -141,6 +154,16 @@ This chapter must pick up from that.
         schemaName: 'spine_entry',
         role: 'utility',
         signal,
+        ledger: ledger
+          ? {
+              projectId: ledger.projectId ?? null,
+              runId: ledger.runId ?? null,
+              checkpointId: ledger.checkpointId ?? null,
+              chapterId: ledger.chapterId ?? chapter.chapterNumber ?? null,
+              sceneId: ledger.sceneId ?? null,
+              step: ledger.step ?? 'spine-entry'
+            }
+          : undefined,
         // Heartbeat on every token chunk so the stage watchdog knows streaming is alive
         onToken: (_chunk, _full) => {
           try {

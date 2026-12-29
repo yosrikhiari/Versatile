@@ -157,8 +157,18 @@ export class OllamaStalledError extends Error {
 function decorateOllamaError(message: string, original: unknown) {
   const lower = message.toLowerCase()
   if (lower.includes('cuda') || lower.includes('shared object') || lower.includes('llama runner')) {
+    const detail =
+      typeof original === 'string'
+        ? original
+        : original instanceof Error
+          ? original.message
+          : String(original ?? '')
+    const reason = detail || message
     return new Error(
-      `Ollama GPU error — try restarting Ollama or set OLLAMA_INTEL_GPU=1 to force CPU mode`
+      `Ollama GPU error: ${reason}\n\n` +
+        `The local model could not run on your GPU. Try restarting Ollama, ` +
+        `set the Writer role to CPU in Settings > AI Providers, or start Ollama with ` +
+        `OLLAMA_INTEL_GPU=1 to force CPU mode.`
     )
   }
   return original instanceof Error ? original : new Error(message)

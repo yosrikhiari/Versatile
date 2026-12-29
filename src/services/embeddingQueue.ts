@@ -6,7 +6,8 @@ import {
   markFailed,
   resetChunksStatus,
   getDocumentChunkEmbeddings,
-  setDocumentEmbedding
+  setDocumentEmbedding,
+  refreshDocumentIndexStatus
 } from './researchDb'
 import {
   EMBEDDING_DEFAULTS,
@@ -17,9 +18,9 @@ import { resolveEmbeddingConfig } from './embeddingConfig'
 import { awaitForegroundIdle } from './providerGate'
 
 interface QueueEntry {
-  chunkId: string
+  chunkId: string | number
   text: string
-  documentId: string
+  documentId: string | number
 }
 
 interface ProgressInfo {
@@ -29,6 +30,10 @@ interface ProgressInfo {
 }
 
 type Subscriber = (documentId: string, progress: ProgressInfo | null) => void
+
+function docKey(documentId: string | number): string {
+  return String(documentId)
+}
 
 const queue: QueueEntry[] = []
 let isProcessing = false
@@ -51,18 +56,19 @@ function resolveBatchSize(): number {
   return caps ? caps.maxBatchSize : EMBEDDING_DEFAULTS.batchSize
 }
 
-function notify(documentId: string): void {
-  const p = progress[documentId]
+function notify(documentId: string | number): void {
+  const key = docKey(documentId)
+  const p = progress[key]
   if (!p) return
   for (const cb of subscribers) {
-    cb(documentId, p)
+    cb(key, p)
   }
 }
 
-async function markBatchFailed(ids: string[], batch: QueueEntry[]): Promise<void> {
+async function markBatchFailed(ids: Array<string | number>, batch: QueueEntry[]): Promise<void> {
   await markFailed(ids)
   for (let i = 0; i < batch.length; i++) {
-    const p = progress[batch[i].documentId]
+    const p = progress[docKey(batch[i].documentId)]
     if (p) p.failed++
     notify(batch[i].documentId)
   }
@@ -90,10 +96,10 @@ async function processSingleBatch(batch: QueueEntry[], retryCount = 0): Promise<
     return
   }
 
-  const updates: { id: string; embedding: Float32Array }[] = []
-  const failed: string[] = []
+  const updates: { id: string | number; embedding: Float32Array }[] = []
+  const failed: Array<string | number> = []
   for (let i = 0; i < batch.length; i++) {
-    const p = progress[batch[i].documentId]
+    const p = progress[docKey(batch[i].documentId)]
     if (embeddings[i]) {
       updates.push({ id: batch[i].chunkId, embedding: embeddings[i]! })
       if (p) p.indexed++
@@ -112,11 +118,12 @@ async function processSingleBatch(batch: QueueEntry[], retryCount = 0): Promise<
   for (const docId of docIdsToCheck) {
     notify(docId)
     computeDocumentEmbedding(docId)
+    void Promise.resolve(refreshDocumentIndexStatus?.(docId)).catch(() => {})
   }
 }
 
-function computeDocumentEmbedding(docId: string): void {
-  const p = progress[docId]
+function computeDocumentEmbedding(docId: string | number): void {
+  const p = progress[docKey(docId)]
   if (!p || p.indexed !== p.total) return
   getDocumentChunkEmbeddings(docId)
     .then((chunkEmbeddings: Float32Array[]) => {
@@ -211,12 +218,16 @@ export async function resume(projectId: string): Promise<number> {
   return chunks.length
 }
 
-export function enqueue(documentId: string, entries: { id: string; text: string }[]): void {
-  const existing = progress[documentId]
+export function enqueue(
+  documentId: string | number,
+  entries: { id: string | number; text: string }[]
+): void {
+  const key = docKey(documentId)
+  const existing = progress[key]
   if (existing) {
     existing.total += entries.length
   } else {
-    progress[documentId] = { indexed: 0, failed: 0, total: entries.length }
+    progress[key] = { indexed: 0, failed: 0, total: entries.length }
   }
   for (const entry of entries) {
     queue.push({ chunkId: entry.id, text: entry.text, documentId })
@@ -229,8 +240,8 @@ export function enqueue(documentId: string, entries: { id: string; text: string 
   }
 }
 
-export function getProgress(documentId: string): ProgressInfo | null {
-  return progress[documentId] || null
+export function getProgress(documentId: string | number): ProgressInfo | null {
+  return progress[docKey(documentId)] || null
 }
 
 export function getAllProgress(): Record<string, ProgressInfo> {
@@ -246,20 +257,21 @@ export function subscribe(cb: Subscriber): () => void {
   return () => subscribers.delete(cb)
 }
 
-export function clearProgress(documentId: string): void {
-  delete progress[documentId]
+export function clearProgress(documentId: string | number): void {
+  const key = docKey(documentId)
+  delete progress[key]
   for (let i = queue.length - 1; i >= 0; i--) {
-    if (queue[i].documentId === documentId) {
+    if (docKey(queue[i].documentId) === key) {
       queue.splice(i, 1)
     }
   }
   for (const cb of subscribers) {
-    cb(documentId, null)
+    cb(key, null)
   }
 }
 
-export async function retryDocument(documentId: string): Promise<void> {
-  const pending = progress[documentId]
+export async function retryDocument(documentId: string | number): Promise<void> {
+  const pending = progress[docKey(documentId)]
   if (pending && pending.indexed + pending.failed < pending.total) return
   const entries = await resetChunksStatus(documentId, 'FAILED')
   if (entries.length === 0) return

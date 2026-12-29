@@ -35,6 +35,26 @@ const EXPECTED = {
   genRuns: '++id | &projectId, updatedAt',
   generationCallLedger:
     '++id | [projectId+runId], [projectId+timestamp], [runId+timestamp], chapterId, checkpointId, feature, model, phase, projectId, provider, runId, sceneId, status, step, timestamp',
+  // v62: writing rule packs, rules, and voice examples (local-only, P2.1).
+  writingRulePacks:
+    '++id | [projectId+enabled], [projectId+scope], enabled, precedence, projectId, scope, styleAssetId, updatedAt',
+  writingRules:
+    '++id | [packId+enabled], [packId+key], enabled, key, kind, mode, packId, severity, updatedAt',
+  voiceExamples:
+    '++id | [packId+enabled], [projectId+enabled], [projectId+scope], enabled, packId, projectId, scope, styleAssetId, updatedAt',
+  // v63: durable local voice-eval records (P2.7); primary key is the record id.
+  voiceEvalRecords: 'id | [projectId+createdAt], createdAt, kind, projectId, suite',
+  // v64: local analysis runs/findings and promote drafts (P3).
+  analysisRuns: '++id | [projectId+createdAt], createdAt, kind, projectId, runId, status',
+  analysisFindings:
+    '++id | [projectId+createdAt], [projectId+evidenceStatus], [projectId+runId], createdAt, evidenceStatus, kind, projectId, runId, updatedAt',
+  promoteDrafts:
+    'draftId | [projectId+applyKey], [projectId+status], applyKey, createdAt, projectId, status, targetKind, updatedAt',
+  // v65: local KB jobs and explicitly persisted retrieval traces (P4); v66 adds
+  // [projectId+createdAt] on knowledgeJobs for reverse-index history reads.
+  knowledgeJobs:
+    '++id | [projectId+createdAt], [projectId+documentId], [projectId+status], createdAt, documentId, kind, projectId, status, updatedAt',
+  retrievalTraces: '++id | [projectId+createdAt], createdAt, projectId, query',
   graphCheckpoints: 'threadId | projectId, updatedAt',
   generatedStories: '++id | generatedAt, projectId, qualityScore, title, totalWords',
   // v47: edges carry a validity window in chapter-space, so a relationship that
@@ -126,7 +146,7 @@ describe('resolved Dexie schema', () => {
   })
 
   it('opens at the expected version', () => {
-    expect(verno).toBe(61)
+    expect(verno).toBe(66)
   })
 
   it('has exactly the expected set of tables', () => {

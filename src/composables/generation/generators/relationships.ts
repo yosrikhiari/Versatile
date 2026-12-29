@@ -398,6 +398,7 @@ export async function generateRelationships({
   onProgress,
   atChapter,
   runId,
+  checkpointId,
   volumeId,
   seedOnly = false
 }: {
@@ -409,6 +410,7 @@ export async function generateRelationships({
   genre: any
   tone: any
   signal: any
+  checkpointId?: string | null
   /**
    * The chapter these relationships describe. Defaults to 1 — the opening weave
    * runs before any prose exists, so what it maps is the story's starting state,
@@ -495,6 +497,12 @@ export async function generateRelationships({
       schemaName: 'story_network',
       role: 'utility',
       signal,
+      ledger: {
+        projectId,
+        runId: runId ?? null,
+        checkpointId: checkpointId ?? runId ?? null,
+        step: 'network-relationships'
+      },
       onToken: onProgress,
       // Match network stage's 7-min idle timeout (STAGE_IDLE_TIMEOUT_MS.network = 420_000).
       // Provider's first-token timeout must exceed stage timeout to avoid premature kill.

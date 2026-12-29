@@ -13,6 +13,7 @@ export type GuardrailKind =
   | 'integrity'
   | 'character_name'
   | 'undocumented_character'
+  | 'expression_constraint'
 
 export type GuardrailCategory = 'structural' | 'semantic' | 'operational'
 

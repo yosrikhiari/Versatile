@@ -6,7 +6,7 @@
  * providers. They are intentionally small, serializable, and free of runtime
  * dependencies to avoid import cycles.
  *
- * Plan: planning/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md
+ * Original plan: planning/Done/PLAN-WRITING-QUALITY-PROVENANCE-INSPECTABILITY-2026-11-29.md
  */
 
 // ---------------------------------------------------------------------------
@@ -35,6 +35,8 @@ export interface ProvenanceRef {
   projectId?: string | number | null
   /** Human-readable location: chapter/scene title, heading, page, etc. */
   locationLabel?: string
+  /** Research document id for retrieval/provenance traces. */
+  documentId?: string | number | null
   /** Chunk id for retrieval/provenance traces. */
   chunkId?: string | number | null
   /** Character/token/paragraph offsets when available. */
@@ -47,6 +49,8 @@ export interface ProvenanceRef {
   inferred?: boolean
   /** Why the reference is inferred/unresolved. */
   inferenceReason?: string
+  /** Resolution state returned by resolveProvenance; never omitted when resolved. */
+  evidenceStatus?: EvidenceStatus
 }
 
 export type EvidenceStatus = 'resolved' | 'inferred' | 'unresolved'
@@ -203,6 +207,8 @@ export interface RetrievalTrace {
   selectedChunkIds: Array<string | number>
   /** True when trace was persisted for inspect/debug/eval; false for in-memory-only. */
   persisted: boolean
+  /** Row id when persisted in the local retrievalTraces table. */
+  persistedTraceId?: number | null
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +230,10 @@ export interface PromoteDraft {
   payload: Record<string, unknown>
   provenance: ProvenanceRef[]
   conflicts?: Array<{ reason: string; existingId?: string | number }>
+  /** Overall evidence state; unresolved/inferred requires explicit review before apply. */
+  evidenceStatus?: EvidenceStatus
+  /** Target row created/applied by applyPromote, for idempotent read-back. */
+  appliedId?: string | number | null
   createdAt: string
   updatedAt: string
 }

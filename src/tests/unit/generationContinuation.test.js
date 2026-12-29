@@ -275,4 +275,16 @@ describe('describeReport', () => {
     const text = describeReport({ ...emptyReport(), written: 3, stoppedBy: 'size ceiling' })
     expect(text).toContain('stopped: size ceiling')
   })
+
+  it('names the first failure cause when scenes failed', () => {
+    const text = describeReport({
+      ...emptyReport(),
+      written: 0,
+      failed: 1,
+      error: 'Ollama GPU error: CUDA error: a PTX JIT compilation failed'
+    })
+    expect(text).toContain('0 scene(s) written')
+    expect(text).toContain('1 failed')
+    expect(text).toContain('CUDA error')
+  })
 })

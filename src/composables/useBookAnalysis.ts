@@ -42,6 +42,13 @@ import {
   type AnalysisQueueItem
 } from '../services/analysisQueue'
 import {
+  clearFindingsForKindPrefix,
+  createAnalysisRun,
+  finishAnalysisRun,
+  recordEvidenceFindingsBatch
+} from '../services/analysisEvidence'
+import { buildBookAnalysisFindings } from '../services/import/bookAnalysisFindings'
+import {
   SCENE_EXTRACTION_SCHEMA,
   SCENE_EXTRACTION_SYSTEM,
   STORY_PROFILE_SCHEMA,
@@ -79,6 +86,7 @@ type Phase =
 /** One shared state, so any panel can show the analysis the app is running. */
 export const bookAnalysisState = reactive({
   projectId: null as string | number | null,
+  runId: null as string | null,
   phase: 'idle' as Phase,
   total: 0,
   done: 0,
@@ -93,6 +101,7 @@ export const bookAnalysisState = reactive({
     locations: number
     edges: number
     aliases: number
+    findings?: number
   }
 })
 
@@ -309,6 +318,7 @@ export function useBookAnalysis() {
     const signal = controller.signal
     Object.assign(bookAnalysisState, {
       projectId,
+      runId: null,
       phase: 'reading',
       total: 0,
       done: 0,
@@ -318,6 +328,7 @@ export function useBookAnalysis() {
       summary: null
     })
 
+    let analysisRunId: string | null = null
     try {
       const project = await getProject(projectId)
       const bookTitle = project?.name || 'Untitled'
@@ -326,6 +337,13 @@ export function useBookAnalysis() {
         manuscript.subsectionsBySection as unknown as Record<string, SubsectionRow[]>
       )
       if (!scenes.length) throw new Error('This project has no scenes with text to read.')
+      const run = await createAnalysisRun({
+        projectId,
+        kind: 'book_analysis',
+        runId: `book-analysis-${projectId}-${Date.now()}`
+      })
+      analysisRunId = run.runId
+      bookAnalysisState.runId = run.runId
       await resetStuckAnalysisTasks(projectId, [TASK])
       await enqueueReads(projectId, scenes)
       const before = await readings(projectId, scenes)
@@ -384,6 +402,19 @@ export function useBookAnalysis() {
       const keep = (n: string) => (scenesOf.get(n) || 0) >= 2 || povs.has(n)
       const places = resolvePlaces(placeCounts(extractions))
       const relation = familyVote(extractions, res.canonical)
+
+      // ── stage 2.5: evidence-linked findings ──
+      bookAnalysisState.current = 'Recording evidence-linked findings'
+      await clearFindingsForKindPrefix(projectId, 'book_analysis_')
+      const findingInputs = buildBookAnalysisFindings({
+        projectId,
+        runId: analysisRunId,
+        scenes,
+        extractions: got,
+        canonical: res.canonical,
+        ambiguous: res.ambiguous
+      })
+      const recordedFindings = await recordEvidenceFindingsBatch(findingInputs)
 
       // ── stage 3: link, chapter by chapter, through the writer's own path ──
       bookAnalysisState.phase = 'linking'
@@ -540,7 +571,14 @@ export function useBookAnalysis() {
         characters: bible.characters.length,
         locations: bible.locations.length,
         edges,
-        aliases: aliasCount
+        aliases: aliasCount,
+        findings: recordedFindings.length
+      }
+      if (analysisRunId) {
+        await finishAnalysisRun(analysisRunId, {
+          status: 'completed',
+          summary: { ...summary, failed: bookAnalysisState.failed }
+        }).catch(() => {})
       }
       await updateProject(projectId, {
         ...(profile ? { storyProfile: profile } : {}),
@@ -559,10 +597,21 @@ export function useBookAnalysis() {
     } catch (err) {
       if (signal.aborted || isAbort(err)) {
         bookAnalysisState.phase = 'stopped'
+        if (analysisRunId) {
+          await finishAnalysisRun(analysisRunId, { status: 'cancelled', error: 'stopped' }).catch(
+            () => {}
+          )
+        }
         return null
       }
       bookAnalysisState.phase = 'failed'
       bookAnalysisState.error = errMsg(err)
+      if (analysisRunId) {
+        await finishAnalysisRun(analysisRunId, {
+          status: 'failed',
+          error: bookAnalysisState.error
+        }).catch(() => {})
+      }
       throw err
     } finally {
       controller = null

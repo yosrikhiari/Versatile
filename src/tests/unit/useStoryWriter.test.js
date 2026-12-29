@@ -496,6 +496,40 @@ describe('writeSceneStructured (prose-first, two calls)', () => {
     expect(writeError.value).toBe('API error')
   })
 
+  it('passes research citation provenance in writer ledger meta when present', async () => {
+    mockAiGenerate.mockResolvedValue(longEnoughProse)
+    const { writeSceneStructured } = useStoryWriter()
+    await writeSceneStructured({
+      sceneBrief: baseSceneBrief,
+      storyArc: defaultArc,
+      embeddingContext:
+        'Continuity context.\n\n---\nRESEARCH\n\n[source:Harbour Notes] Harbour tariffs were paid in salt.',
+      ledger: { projectId: 'p1', runId: 'r1', checkpointId: 'c1', step: 'write-scene' }
+    })
+    const opts = mockAiGenerate.mock.calls[0][2]
+    expect(opts.ledger.meta.researchCitations).toHaveLength(1)
+    expect(opts.ledger.meta.researchCitations[0]).toMatchObject({
+      sourceKind: 'research_document',
+      sourceId: null,
+      locationLabel: 'Harbour Notes',
+      inferred: true,
+      evidenceStatus: 'inferred'
+    })
+  })
+
+  it('omits research ledger meta when there are no citations', async () => {
+    mockAiGenerate.mockResolvedValue(longEnoughProse)
+    const { writeSceneStructured } = useStoryWriter()
+    await writeSceneStructured({
+      sceneBrief: baseSceneBrief,
+      storyArc: defaultArc,
+      embeddingContext: 'Continuity only.',
+      ledger: { projectId: 'p1', runId: 'r1', checkpointId: 'c1', step: 'write-scene' }
+    })
+    const opts = mockAiGenerate.mock.calls[0][2]
+    expect(opts.ledger.meta?.researchCitations ?? []).toEqual([])
+  })
+
   it('streams prose chunks straight through — no JSON extraction machine', async () => {
     mockAiStream.mockImplementationOnce(async (user, system, onChunk) => {
       onChunk('Once upon ', 'Once upon ')

@@ -441,7 +441,8 @@ export function useEntityBootstrapper() {
     volumeId,
     onPartialData,
     scope,
-    signal
+    signal,
+    ledger
   }: {
     synopsis: any
     projectId: any
@@ -449,6 +450,7 @@ export function useEntityBootstrapper() {
     onPartialData: any
     scope?: any
     signal?: AbortSignal
+    ledger?: { runId?: string | null; checkpointId?: string | null }
   }) {
     isBootstrapping.value = true
     bootstrapError.value = null
@@ -584,7 +586,12 @@ TASK:
           // Provider's first-token timeout must exceed stage timeout to avoid premature kill.
           firstTokenTimeout: 480_000,
           idleTimeout: 420_000,
-          ledger: { step: 'entity-bootstrapper' }
+          ledger: {
+            projectId,
+            runId: ledger?.runId ?? null,
+            checkpointId: ledger?.checkpointId ?? null,
+            step: 'entity-bootstrapper'
+          }
         }
       )
 
@@ -598,7 +605,13 @@ TASK:
           temperature: 0.7,
           schema: ENTITIES_SCHEMA,
           schemaName: 'story_entities',
-          signal
+          signal,
+          ledger: {
+            projectId,
+            runId: ledger?.runId ?? null,
+            checkpointId: ledger?.checkpointId ?? null,
+            step: 'entity-bootstrapper-retry'
+          }
         }).catch(() => null)
       }
       // The retry above exists for a malformed stream, not for a caller that has
@@ -804,7 +817,8 @@ TASK:
     storyArc,
     scope,
     onPartialData,
-    signal
+    signal,
+    ledger
   }: {
     synopsis: any
     projectId: any
@@ -815,6 +829,7 @@ TASK:
     onPartialData?: any
     /** The planner's stage signal — see the note on `bootstrapEntities`. */
     signal?: AbortSignal
+    ledger?: { runId?: string | null; checkpointId?: string | null }
   }) {
     const empty = {
       generatedIds: { characters: [], locations: [], plotThreads: [] },
@@ -881,7 +896,12 @@ TASK: Return AT MOST ${need.characters} new character(s), ${need.locations} new 
       // Provider's first-token timeout must exceed stage timeout to avoid premature kill.
       firstTokenTimeout: 540_000,
       idleTimeout: 480_000,
-      ledger: { step: 'entity-bootstrapper-expand' },
+      ledger: {
+        projectId,
+        runId: ledger?.runId ?? null,
+        checkpointId: ledger?.checkpointId ?? null,
+        step: 'entity-bootstrapper-expand'
+      },
       maxTokens:
         need.characters * TOKENS_PER_NEW_CHARACTER +
         need.locations * TOKENS_PER_NEW_LOCATION +

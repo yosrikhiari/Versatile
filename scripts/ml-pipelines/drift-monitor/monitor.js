@@ -12,7 +12,7 @@ const DEFAULTS = {
   // Warn tier: visible signal below the act tier. Defaults equal to the act
   // threshold (warning unreachable) so behavior matches the old single
   // threshold until calibration lands. Recalibrate on model/prompt change —
-  // see planning/DESIGN-drift-calibration-2026-09-12.md.
+  // see planning/OPEN-ITEMS.md and the drift calibration design it links to.
   warnThreshold: 1.0,
   varianceRatioThreshold: 2.0,
   minDataPoints: 10,

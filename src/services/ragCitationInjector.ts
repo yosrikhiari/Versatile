@@ -41,6 +41,41 @@ export function buildRagCitations(chunks: Chunk[] | null | undefined): string {
 
 export const formatCitationContext = buildRagCitations
 
+/**
+ * Extract honest provenance refs from the citation block a generation call was
+ * given (P4.7). The prompt block carries source titles and snippets, not
+ * document ids, so these refs stay `inferred` and say why.
+ */
+export function parseResearchCitations(
+  context: string | null | undefined
+): import('../types/writingQuality').ProvenanceRef[] {
+  if (!context || typeof context !== 'string') return []
+  const refs: import('../types/writingQuality').ProvenanceRef[] = []
+  const seen = new Set<string>()
+  for (const rawLine of context.split('\n')) {
+    const line = rawLine.trim()
+    const match = /^\[source:([^\]]+)\]\s*(.*)$/.exec(line)
+    if (!match) continue
+    const source = match[1].trim()
+    const snippet = match[2].trim()
+    if (!source || source === 'unknown source') continue
+    const key = `${source}::${snippet.slice(0, 80)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    refs.push({
+      sourceKind: 'research_document',
+      sourceId: null,
+      locationLabel: source,
+      quote: snippet,
+      inferred: true,
+      inferenceReason:
+        'Document id is not carried in the prompt citation block; matched by source title.',
+      evidenceStatus: 'inferred'
+    })
+  }
+  return refs
+}
+
 export function getCitationSummary(chunks: Chunk[] | null | undefined): string {
   if (!chunks || chunks.length === 0) return ''
   const sources = new Set()

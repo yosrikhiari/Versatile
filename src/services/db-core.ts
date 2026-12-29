@@ -71,6 +71,15 @@ export interface VersatileTables {
   voiceProfiles: VersatileTable
   volumeEntities: VersatileTable
   volumes: VersatileTable
+  writingRulePacks: VersatileTable
+  writingRules: VersatileTable
+  voiceExamples: VersatileTable
+  voiceEvalRecords: VersatileTable
+  analysisRuns: VersatileTable
+  analysisFindings: VersatileTable
+  promoteDrafts: VersatileTable
+  knowledgeJobs: VersatileTable
+  retrievalTraces: VersatileTable
 }
 
 export type VersatileDB = Dexie & VersatileTables

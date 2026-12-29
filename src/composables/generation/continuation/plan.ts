@@ -1,5 +1,6 @@
 import { countWords, stripHtmlTags } from '../../../utils/textUtils'
 import { precedingEnding, tenseNote } from '../../../services/generation/precedingEnding'
+import type { PauseReason } from '../../../types/writingQuality'
 /**
  * Working out what a continuation run should do, from what is already on disk.
  *
@@ -191,6 +192,10 @@ export interface ContinuationReport {
   words: number
   /** Set when the run ended before finishing everything it set out to do. */
   stoppedBy?: string
+  /** First scene failure cause, so the UI can tell the writer what went wrong. */
+  error?: string
+  /** Why a stopped run stopped (source of the pause card / retry guidance). */
+  pauseReason?: PauseReason | null
   /** Scenes it did not get to, so the caller can say so honestly. */
   remaining: number
 }
@@ -206,5 +211,7 @@ export function describeReport(report: ContinuationReport): string {
   if (report.failed) parts.push(`${report.failed} failed`)
   if (report.remaining) parts.push(`${report.remaining} not reached`)
   const summary = parts.join(' · ')
-  return report.stoppedBy ? `${summary} — stopped: ${report.stoppedBy}` : summary
+  if (report.stoppedBy) return `${summary} — stopped: ${report.stoppedBy}`
+  if (report.failed && report.error) return `${summary} — ${report.error}`
+  return summary
 }

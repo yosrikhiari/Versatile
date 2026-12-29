@@ -161,9 +161,29 @@ const willWrite = computed(() => unwritten.value + (redraftStubs.value ? short.v
           v-if="report && !busy"
           class="font-ui text-xs leading-5"
           :class="report.stoppedBy || report.failed ? 'text-warning' : 'text-text-hint'"
+          :data-test="
+            report.failed || report.stoppedBy ? 'continuation-error' : 'continuation-report'
+          "
         >
           {{ reportLabel }}
         </p>
+        <div
+          v-if="report && !busy && report.failed && willWrite"
+          class="flex items-center justify-between gap-2 border-t border-border-subtle pt-2"
+        >
+          <p class="font-ui text-2xs text-text-hint leading-4">
+            Nothing was lost. Retrying fills the same empty scene(s) again.
+          </p>
+          <BaseButton
+            variant="secondary"
+            size="sm"
+            icon="rotate-ccw"
+            data-test="continuation-retry"
+            @click="emit('continue', { includeShort: redraftStubs })"
+          >
+            Retry failed {{ report.failed === 1 ? 'scene' : 'scenes' }}
+          </BaseButton>
+        </div>
       </div>
     </BaseSection>
   </div>

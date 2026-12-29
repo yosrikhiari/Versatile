@@ -67,6 +67,8 @@ import { sanitizeJson } from '../services/ai/aiHelpers'
 import { guardCritique } from '../guardrails/integration/composableGuardrails'
 import { recordQualityForOutput } from '../services/aiResponseCache'
 import { STORAGE_KEYS } from '../config/storageKeys'
+import { loadCompiledWritingRules } from '../services/writingRuleContext'
+import { useSettingsStore } from '../stores/settingsStore'
 
 /**
  * Detect excessive repetition in prose.
@@ -516,6 +518,14 @@ ${
     : ''
 }`
       const sceneBlock = sceneBlockFor(draftText)
+      const settingsStore = useSettingsStore()
+      const ruleContext = await loadCompiledWritingRules({
+        projectId: projectStore.currentProjectId,
+        enabled: settingsStore.writingRulesEnabled
+      })
+      const writingRuleBlock = ruleContext.promptBlock
+        ? `\n${ruleContext.promptBlock}\n\nCheck these constraints as part of craft/continuity where relevant. Do not invent rule violations.\n`
+        : ''
 
       const userPrompt = `Evaluate this scene draft across ALL of the following dimensions:
 ${dimsList}
@@ -534,7 +544,7 @@ ${focusInstructions}
 `
     : ''
 }${sceneBlock}
-
+${writingRuleBlock}
 Return JSON evaluation with dimensionScores covering all listed dimensions.`
 
       const criticSchema = buildCriticSchema(promptDims)

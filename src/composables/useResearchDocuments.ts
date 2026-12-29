@@ -11,6 +11,7 @@ import {
   getAllChunksForProject
 } from '../services/researchDb'
 import { extractFileText } from '../services/pdfExtractorService'
+import { readKnowledgeSource } from '../services/knowledgeStorage'
 import { fetchUrlText } from '../services/webScraperService'
 import { chunkDocument } from '../services/documentChunker'
 import { useEmbeddingIndexer } from './useEmbeddingIndexer'
@@ -356,7 +357,8 @@ export function useResearchDocuments(projectId: any) {
 
   async function reindexDocument(documentId: any) {
     const doc = await db.researchDocuments.get(documentId)
-    if (!doc?.text) throw new Error('Document text unavailable for re-index')
+    const sourceText = doc ? doc.text || (await readKnowledgeSource(doc)) : ''
+    if (!sourceText) throw new Error('Document text unavailable for re-index')
 
     const oldChunks = await getChunksForDocument(documentId)
     const oldChunkByText = new Map()
@@ -366,8 +368,8 @@ export function useResearchDocuments(projectId: any) {
 
     // No delete here: the swap below runs delete+insert+doc-update in one
     // transaction, so any failure above or inside it leaves old chunks intact.
-    const segments = splitText(doc.text)
-    const fastMode = doc.text.length > FAST_MODE_THRESHOLD
+    const segments = splitText(sourceText)
+    const fastMode = sourceText.length > FAST_MODE_THRESHOLD
     const allChunks: any[] = []
     const allDocTags = new Set()
 
