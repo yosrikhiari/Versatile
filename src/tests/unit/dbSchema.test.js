@@ -105,6 +105,8 @@ const EXPECTED = {
     '++id | chunkIndex, documentId, embeddingStatus, lastSyncedAt, projectId, syncStatus',
   researchDocuments:
     '++id | apiId, fileName, fileType, importedAt, lastSyncedAt, projectId, syncStatus',
+  // v67: local-only layout metadata for research PDFs; one row per document.
+  researchDocumentLayouts: 'documentId | [projectId+createdAt], createdAt, projectId',
   researchTags: '++id | [projectId+name], lastSyncedAt, name, projectId, syncStatus',
   revisionComments:
     '++id | comment, createdAt, endOffset, paragraphIndex, projectId, selectedText, startOffset',
@@ -146,7 +148,7 @@ describe('resolved Dexie schema', () => {
   })
 
   it('opens at the expected version', () => {
-    expect(verno).toBe(66)
+    expect(verno).toBe(67)
   })
 
   it('has exactly the expected set of tables', () => {

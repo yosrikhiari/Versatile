@@ -80,4 +80,74 @@ describe('multiHopRetrieval — retrieval quality benchmarks', () => {
     const results = await multiHopRetrieval({ queries: ['test'] })
     expect(results).toEqual([])
   })
+
+  it('labels provenance with section and page range when chunk layout fields exist', async () => {
+    await db.researchDocuments.clear()
+    const docId = await db.researchDocuments.add({
+      projectId: PROJECT,
+      fileName: 'Harbour Paper.pdf',
+      fileType: 'pdf',
+      text: 'Methods body about tides and ropes.',
+      importedAt: Date.now()
+    })
+    await addResearchChunks([
+      {
+        projectId: PROJECT,
+        documentId: docId,
+        chunkIndex: 0,
+        text: 'Methods body about tides and ropes.',
+        heading: '2 Methods',
+        section: '2 Methods',
+        pageStart: 2,
+        pageEnd: 3,
+        embedding: null,
+        embeddingStatus: 'PENDING'
+      }
+    ])
+    mockGetEmbedding.mockRejectedValue(new Error('embedding unavailable'))
+
+    const { multiHopRetrievalWithTrace } = await import('@/services/ragMultiHopRetrieval')
+    const { trace } = await multiHopRetrievalWithTrace({
+      queries: ['tides ropes'],
+      projectId: PROJECT,
+      topK: 5
+    })
+    const selected = trace.candidates.find((c) => c.selected)
+    expect(selected).toBeTruthy()
+    expect(selected.provenance.locationLabel).toContain('2 Methods')
+    expect(selected.provenance.locationLabel).toMatch(/pp\. 2.3/)
+  })
+
+  it('keeps heading/title location labels for legacy chunks without layout fields', async () => {
+    await db.researchDocuments.clear()
+    const docId = await db.researchDocuments.add({
+      projectId: PROJECT,
+      fileName: 'Legacy Notes.txt',
+      fileType: 'txt',
+      text: 'Legacy heading body about the harbor.',
+      importedAt: Date.now()
+    })
+    await addResearchChunks([
+      {
+        projectId: PROJECT,
+        documentId: docId,
+        chunkIndex: 0,
+        text: 'Legacy heading body about the harbor.',
+        heading: 'Old Heading',
+        embedding: null,
+        embeddingStatus: 'PENDING'
+      }
+    ])
+    mockGetEmbedding.mockRejectedValue(new Error('embedding unavailable'))
+
+    const { multiHopRetrievalWithTrace } = await import('@/services/ragMultiHopRetrieval')
+    const { trace } = await multiHopRetrievalWithTrace({
+      queries: ['legacy harbor'],
+      projectId: PROJECT,
+      topK: 5
+    })
+    const selected = trace.candidates.find((c) => c.selected)
+    expect(selected).toBeTruthy()
+    expect(selected.provenance.locationLabel).toBe('Old Heading')
+  })
 })

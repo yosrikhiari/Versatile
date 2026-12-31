@@ -165,6 +165,30 @@ describe('semanticSearch', () => {
     expect(results).toHaveLength(1)
     expect(results[0].text).toBe('embedded')
   })
+
+  it('preserves layout provenance fields through the vector index', async () => {
+    await db.researchChunks.clear()
+    await addResearchChunks([
+      {
+        projectId: PROJECT,
+        documentId: 'doc-pdf',
+        chunkIndex: 0,
+        text: 'Layout provenance chunk about methods.',
+        heading: '2 Methods',
+        section: '2 Methods',
+        pageStart: 2,
+        pageEnd: 3,
+        embedding: vec(1, 0, 0),
+        embeddingStatus: 'READY'
+      }
+    ])
+    const results = await semanticSearch(PROJECT, vec(1, 0, 0))
+    expect(results).toHaveLength(1)
+    expect(results[0].pageStart).toBe(2)
+    expect(results[0].pageEnd).toBe(3)
+    expect(results[0].section).toBe('2 Methods')
+    expect(results[0].heading).toBe('2 Methods')
+  })
 })
 
 describe('embedding cache storage', () => {

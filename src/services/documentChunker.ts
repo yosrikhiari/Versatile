@@ -1,6 +1,13 @@
 import { EMBEDDING_DEFAULTS } from '../config/ai'
 import { getEmbeddings } from './embeddingService'
 import { resolveEmbeddingConfig } from './embeddingConfig'
+import {
+  PDF_LAYOUT_PARSER_VERSION,
+  type PdfLayoutBlock,
+  type PdfLayoutResult,
+  type PdfParserPreset,
+  type ResolvedPdfPreset
+} from './pdfLayout'
 
 const MAX_SAFE_CHUNK_SIZE = 300000
 
@@ -41,10 +48,23 @@ interface DocumentChunk {
   charCount: number
   tokenEstimate: number
   tags: string[]
+  pageStart?: number
+  pageEnd?: number
+  section?: string
+}
+
+export interface ChunkLayoutMeta {
+  preset: PdfParserPreset
+  resolvedPreset: ResolvedPdfPreset
+  parserVersion: number
+  usedLayout: boolean
+  lowConfidence: boolean
+  warnings: string[]
 }
 
 interface ChunkDocumentResult extends Array<DocumentChunk> {
   documentTags?: string[]
+  layout?: ChunkLayoutMeta
 }
 
 interface ComputeSemanticOptions {
@@ -62,6 +82,7 @@ interface ChunkDocumentOptions {
   maxChunkSize?: number
   fastMode?: boolean
   onProgress?: (pct: number, msg?: string) => void
+  layout?: PdfLayoutResult | null
 }
 
 let worker: Worker | null = null
@@ -328,38 +349,208 @@ async function recursiveSplit(
   return result
 }
 
-export async function chunkDocument(
-  text: string,
-  options: ChunkDocumentOptions = {}
-): Promise<ChunkDocumentResult> {
-  const onProgress = options.onProgress || (() => {})
+function collapseWhitespace(value: string): string {
+  return value.replace(/\s+/g, ' ').trim()
+}
 
-  if (text.length > MAX_SAFE_CHUNK_SIZE * 3) {
-    const segments = (await workerCall('preSplitText', text, MAX_SAFE_CHUNK_SIZE)) as string[]
-    const allChunks: DocumentChunk[] = []
-    const allDocTags = new Set<string>()
-    for (let s = 0; s < segments.length; s++) {
-      const segPct = Math.round((s / segments.length) * 5)
-      onProgress(segPct, `Part ${s + 1}/${segments.length}`)
-      const segChunks = await chunkDocument(segments[s], {
-        ...options,
-        onProgress: (pct: number, msg = '') => {
-          const mapped = segPct + Math.round((pct / 100) * (90 / segments.length))
-          onProgress(mapped, `Part ${s + 1}/${segments.length}: ${msg}`)
-        }
-      })
-      const docTags = segChunks.documentTags || []
-      for (const t of docTags) allDocTags.add(t)
-      for (const c of segChunks) {
-        c.chunkIndex = allChunks.length + segChunks.indexOf(c)
-        allChunks.push(c)
-      }
+function createLayoutMeta(layout: PdfLayoutResult, text: string): ChunkLayoutMeta {
+  const warnings = [...layout.warnings]
+  let usedLayout = layout.usedLayout && !layout.lowConfidence
+
+  if (!usedLayout) {
+    if (warnings.length === 0) {
+      warnings.push(
+        layout.preset === 'plain' || layout.resolvedPreset === 'plain'
+          ? 'Layout provenance was not applied for the plain preset.'
+          : 'Layout provenance was not applied; layout geometry was unavailable.'
+      )
     }
-    onProgress(100, 'Done')
-    ;(allChunks as ChunkDocumentResult).documentTags = [...allDocTags].slice(0, 20)
-    return allChunks as ChunkDocumentResult
+  } else if (collapseWhitespace(text) !== collapseWhitespace(layout.text)) {
+    usedLayout = false
+    warnings.push('Source text does not match the PDF layout; falling back to plain text chunking.')
   }
 
+  return {
+    preset: layout.preset,
+    resolvedPreset: layout.resolvedPreset,
+    parserVersion: PDF_LAYOUT_PARSER_VERSION,
+    usedLayout,
+    lowConfidence: layout.lowConfidence,
+    warnings
+  }
+}
+
+interface LayoutSection {
+  section?: string
+  start: number
+  end: number
+  blocks: PdfLayoutBlock[]
+}
+
+function buildLayoutSections(layout: PdfLayoutResult): LayoutSection[] {
+  const sections: LayoutSection[] = []
+  for (const block of layout.blocks) {
+    const last = sections.at(-1)
+    if (last && last.section === block.section) {
+      last.end = block.end
+      last.blocks.push(block)
+    } else {
+      sections.push({
+        section: block.section,
+        start: block.start,
+        end: block.end,
+        blocks: [block]
+      })
+    }
+  }
+  return sections
+}
+
+interface FlatBlockRange {
+  start: number
+  end: number
+  page: number
+  section?: string
+}
+
+interface FlatLayout {
+  text: string
+  ranges: FlatBlockRange[]
+}
+
+function flattenLayoutBlocks(layout: PdfLayoutResult, blocks: PdfLayoutBlock[]): FlatLayout {
+  let text = ''
+  const ranges: FlatBlockRange[] = []
+  for (const block of blocks) {
+    const blockText = collapseWhitespace(layout.text.slice(block.start, block.end))
+    if (!blockText) continue
+    if (text.length > 0) text += ' '
+    const start = text.length
+    text += blockText
+    ranges.push({
+      start,
+      end: text.length,
+      page: block.page,
+      section: block.section
+    })
+  }
+  return { text, ranges }
+}
+
+interface ChunkProvenance {
+  pageStart?: number
+  pageEnd?: number
+  section?: string
+}
+
+function locateChunkProvenance(flat: FlatLayout, chunk: ChunkResult): ChunkProvenance {
+  const candidates = [collapseWhitespace(chunk.text), collapseWhitespace(chunk.sentences.join(' '))]
+  let start = -1
+  let length = 0
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const found = flat.text.indexOf(candidate)
+    if (found !== -1) {
+      start = found
+      length = candidate.length
+      break
+    }
+  }
+  if (start === -1) {
+    return {
+      section: flat.ranges[0]?.section
+    }
+  }
+  const end = start + length
+  const hit = flat.ranges.filter((range) => range.end > start && range.start < end)
+  if (hit.length === 0) {
+    return { section: flat.ranges[0]?.section }
+  }
+  return {
+    pageStart: Math.min(...hit.map((range) => range.page)),
+    pageEnd: Math.max(...hit.map((range) => range.page)),
+    section: hit[0].section
+  }
+}
+
+function findLegacyHeading(
+  headings: HeadingInfo[],
+  normalized: string,
+  chunkText: string
+): string | null {
+  return (
+    headings.find(
+      (h: HeadingInfo) =>
+        chunkText.startsWith(h.text) || normalized.indexOf(h.text) <= normalized.indexOf(chunkText)
+    )?.text || null
+  )
+}
+
+async function chunkWithLayout(
+  layout: PdfLayoutResult,
+  meta: ChunkLayoutMeta,
+  options: ChunkDocumentOptions
+): Promise<ChunkDocumentResult> {
+  const onProgress = options.onProgress || (() => {})
+  const normalized = (await workerCall('normalizeText', layout.text)) as string
+  const headings = (await workerCall('detectHeadings', normalized)) as HeadingInfo[]
+  const sections = buildLayoutSections(layout)
+  const totalSections = Math.max(1, sections.length)
+  const result: DocumentChunk[] = []
+  const allTags = new Set<string>()
+
+  for (let s = 0; s < sections.length; s++) {
+    const section = sections[s]
+    const sectionText = layout.text.slice(section.start, section.end).trim()
+    if (!sectionText) continue
+    const basePct = Math.round((s / totalSections) * 85)
+
+    const chunks = await computeSemanticChunks(sectionText, {
+      threshold: options.threshold,
+      maxChunkSize: options.maxChunkSize ?? 1500,
+      fastMode: options.fastMode === true,
+      skipEmbeddings: options.fastMode === true,
+      onProgress: (pct: number, msg = '') => {
+        const mapped = Math.min(92, 2 + basePct + Math.round((pct / 100) * (85 / totalSections)))
+        onProgress(mapped, msg)
+      }
+    })
+
+    const flat = flattenLayoutBlocks(layout, section.blocks)
+    for (const chunk of chunks) {
+      const provenance = locateChunkProvenance(flat, chunk)
+      const sectionName = provenance.section ?? section.section
+      const heading = sectionName ?? findLegacyHeading(headings, normalized, chunk.text)
+      const tags = (await workerCall('extractTags', chunk.text)) as string[]
+      for (const t of tags) allTags.add(t)
+      const documentChunk: DocumentChunk = {
+        text: chunk.text,
+        chunkIndex: result.length,
+        heading,
+        sentenceCount: chunk.sentences.length,
+        charCount: chunk.text.length,
+        tokenEstimate: Math.ceil(chunk.text.length / 4),
+        tags
+      }
+      if (provenance.pageStart != null) documentChunk.pageStart = provenance.pageStart
+      if (provenance.pageEnd != null) documentChunk.pageEnd = provenance.pageEnd
+      if (sectionName) documentChunk.section = sectionName
+      result.push(documentChunk)
+    }
+  }
+
+  onProgress(100, 'Done')
+  const finalResult = result as ChunkDocumentResult
+  finalResult.documentTags = [...allTags].slice(0, 20)
+  finalResult.layout = meta
+  return finalResult
+}
+
+async function chunkPlainText(
+  text: string,
+  options: ChunkDocumentOptions
+): Promise<ChunkDocumentResult> {
+  const onProgress = options.onProgress || (() => {})
   const normalized = (await workerCall('normalizeText', text)) as string
   const headings = (await workerCall('detectHeadings', normalized)) as HeadingInfo[]
   onProgress(2, 'Detected headings')
@@ -384,17 +575,13 @@ export async function chunkDocument(
     const pct = 90 + Math.round((index / chunks.length) * 10)
     onProgress(pct, `Extracting tags for chunk ${index + 1}/${chunks.length}`)
     const chunk = chunks[index]
-    const heading = headings.find(
-      (h: HeadingInfo) =>
-        chunk.text.startsWith(h.text) ||
-        normalized.indexOf(h.text) <= normalized.indexOf(chunk.text)
-    )
+    const heading = findLegacyHeading(headings, normalized, chunk.text)
     const tags = (await workerCall('extractTags', chunk.text)) as string[]
     for (const t of tags) allTags.add(t)
     result.push({
       text: chunk.text,
       chunkIndex: index,
-      heading: heading?.text || null,
+      heading,
       sentenceCount: chunk.sentences.length,
       charCount: chunk.text.length,
       tokenEstimate: Math.ceil(chunk.text.length / 4),
@@ -403,6 +590,68 @@ export async function chunkDocument(
   }
 
   onProgress(100, 'Done')
-  ;(result as ChunkDocumentResult).documentTags = [...allTags].slice(0, 20)
-  return result as ChunkDocumentResult
+  const finalResult = result as ChunkDocumentResult
+  finalResult.documentTags = [...allTags].slice(0, 20)
+  return finalResult
+}
+
+export async function chunkDocument(
+  text: string,
+  options: ChunkDocumentOptions = {}
+): Promise<ChunkDocumentResult> {
+  const onProgress = options.onProgress || (() => {})
+  const layout = options.layout ?? null
+
+  if (text.length > MAX_SAFE_CHUNK_SIZE * 3) {
+    const segments = (await workerCall('preSplitText', text, MAX_SAFE_CHUNK_SIZE)) as string[]
+    const allChunks: DocumentChunk[] = []
+    const allDocTags = new Set<string>()
+    for (let s = 0; s < segments.length; s++) {
+      const segPct = Math.round((s / segments.length) * 5)
+      onProgress(segPct, `Part ${s + 1}/${segments.length}`)
+      const segChunks = await chunkDocument(segments[s], {
+        ...options,
+        layout: undefined,
+        onProgress: (pct: number, msg = '') => {
+          const mapped = segPct + Math.round((pct / 100) * (90 / segments.length))
+          onProgress(mapped, `Part ${s + 1}/${segments.length}: ${msg}`)
+        }
+      })
+      const docTags = segChunks.documentTags || []
+      for (const t of docTags) allDocTags.add(t)
+      for (const c of segChunks) {
+        c.chunkIndex = allChunks.length + segChunks.indexOf(c)
+        allChunks.push(c)
+      }
+    }
+    onProgress(100, 'Done')
+    const finalResult = allChunks as ChunkDocumentResult
+    finalResult.documentTags = [...allDocTags].slice(0, 20)
+    if (layout) {
+      finalResult.layout = {
+        preset: layout.preset,
+        resolvedPreset: layout.resolvedPreset,
+        parserVersion: PDF_LAYOUT_PARSER_VERSION,
+        usedLayout: false,
+        lowConfidence: layout.lowConfidence,
+        warnings: [
+          ...layout.warnings,
+          'Document is too large for layout-aware chunking; used plain segment chunking.'
+        ]
+      }
+    }
+    return finalResult
+  }
+
+  if (layout) {
+    const meta = createLayoutMeta(layout, text)
+    if (meta.usedLayout) {
+      return chunkWithLayout(layout, meta, options)
+    }
+    const fallback = await chunkPlainText(text, options)
+    fallback.layout = meta
+    return fallback
+  }
+
+  return chunkPlainText(text, options)
 }

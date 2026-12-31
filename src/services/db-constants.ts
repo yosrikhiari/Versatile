@@ -27,6 +27,7 @@ export const TABLES = {
   VOICE_PROFILES: 'voiceProfiles',
   RESEARCH_DOCUMENTS: 'researchDocuments',
   RESEARCH_CHUNKS: 'researchChunks',
+  RESEARCH_DOCUMENT_LAYOUTS: 'researchDocumentLayouts',
   RESEARCH_TAGS: 'researchTags',
   PENDING_DELETIONS: 'pendingDeletions',
   EMBEDDING_CACHE: 'embeddingCache',

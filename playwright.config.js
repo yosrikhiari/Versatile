@@ -8,6 +8,8 @@ import { defineConfig, devices } from '@playwright/test'
  */
 const PORT = 5173
 const BASE_URL = process.env.E2E_BASE_URL || `http://localhost:${PORT}`
+// Set E2E_CHANNEL=msedge to run the same suite in Microsoft Edge.
+const EDGE_CHANNEL = process.env.E2E_CHANNEL === 'msedge'
 
 export default defineConfig({
   testDir: './e2e',
@@ -23,7 +25,12 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: EDGE_CHANNEL ? 'msedge' : 'chromium',
+      use: { ...devices['Desktop Chrome'], ...(EDGE_CHANNEL ? { channel: 'msedge' } : {}) }
+    }
+  ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {

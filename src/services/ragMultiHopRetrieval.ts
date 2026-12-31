@@ -33,6 +33,9 @@ export type BaseChunk = {
   documentId: string
   heading?: string
   documentTitle?: string
+  pageStart?: number
+  pageEnd?: number
+  section?: string
   _score?: number
   [key: string]: unknown
 }
@@ -60,6 +63,28 @@ interface TrackedCandidate {
   chunk: BaseChunk
 }
 
+function formatPageLabel(pageStart?: number, pageEnd?: number): string | null {
+  if (pageStart == null || !Number.isFinite(pageStart)) return null
+  if (pageEnd != null && Number.isFinite(pageEnd) && pageEnd !== pageStart) {
+    return `pp. ${pageStart}–${pageEnd}`
+  }
+  return `p. ${pageStart}`
+}
+
+function locationLabelFor(
+  chunk: Pick<
+    BaseChunk,
+    'heading' | 'section' | 'pageStart' | 'pageEnd' | 'documentTitle' | 'documentId'
+  >,
+  fallbackTitle?: string
+): string | undefined {
+  const section = chunk.section || chunk.heading || fallbackTitle || chunk.documentTitle
+  const pageLabel = formatPageLabel(chunk.pageStart, chunk.pageEnd)
+  const parts = [section, pageLabel].filter((part): part is string => Boolean(part))
+  if (parts.length > 0) return parts.join(' · ')
+  return chunk.documentId || undefined
+}
+
 function provenanceFor(chunk: BaseChunk, projectId: string | number): ProvenanceRef {
   return {
     sourceKind: 'research_chunk',
@@ -67,7 +92,7 @@ function provenanceFor(chunk: BaseChunk, projectId: string | number): Provenance
     projectId,
     documentId: chunk.documentId,
     chunkId: chunk.id,
-    locationLabel: chunk.heading || chunk.documentTitle || chunk.documentId || undefined,
+    locationLabel: locationLabelFor(chunk),
     inferred: false,
     evidenceStatus: 'resolved'
   }
@@ -337,8 +362,7 @@ export async function multiHopRetrievalWithTrace(
         if (title) {
           entry.trace.documentTitle = title
           if (entry.trace.provenance) {
-            entry.trace.provenance.locationLabel =
-              entry.trace.heading || entry.chunk.heading || title
+            entry.trace.provenance.locationLabel = locationLabelFor(entry.chunk, title)
           }
         }
       }

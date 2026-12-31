@@ -632,5 +632,16 @@ export const SCHEMA_VERSIONS = [
       knowledgeJobs:
         '++id, projectId, documentId, kind, status, createdAt, updatedAt, [projectId+status], [projectId+documentId], [projectId+createdAt]'
     }
+  },
+  // v67 (2026-12-29): local-only PDF layout metadata for research/KB documents
+  // (layout-aware chunking). One row per document keyed by documentId; stores
+  // the compact block list (text offsets + page + role + section hint) and
+  // parser heuristics metadata. Chunk provenance stays local; deliberately NOT
+  // in SYNC_ENTITIES.
+  {
+    version: 67,
+    stores: {
+      researchDocumentLayouts: 'documentId, projectId, createdAt, [projectId+createdAt]'
+    }
   }
 ]
