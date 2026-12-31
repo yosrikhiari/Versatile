@@ -83,7 +83,7 @@ lessons/
 # and eval-regression.yml, meaning backend CI never ran on GitHub.
 planning/
 reference/
-status/
+/status/
 /workflows/
 # Chromatic stays untracked until CHROMATIC_PROJECT_TOKEN exists: its workflow
 # has no missing-secret guard and would red-flag every UI PR without it.
