@@ -171,7 +171,7 @@ The .NET 10 API adds accounts, organisations, sync and collaboration. `docker co
 | `npm run lint:tokens`      | Flags banned token patterns in `.vue` files (e.g. `bg-accent text-white`) |
 | `npm run policy`           | Repo policies: tokens documented, stories, hex and `any` ratchets |
 | `npm run format`           | Prettier formatting                                             |
-| `npm run audit:manuscript` | Re-measure duplicate/degraded prose in a generated manuscript   |
+| `npm run audit:manuscript` | Re-measure duplicate/degraded prose from the current active project scenes |
 | `npm run eval:snapshot`    | Critic regression baseline against a local model                |
 | `npm run storybook`        | Component stories with the a11y addon                           |
 | `npm run docs:report`      | Rebuild `docs/REPORT.md` and its figures from `docs/REPORT.html` |

@@ -153,7 +153,7 @@ Vite full reload — this is why the harness exists.
 Then:
 
 ```bash
-npm run audit:manuscript        # duplicate / degraded prose re-measured from the DB
+npm run audit:manuscript        # active project rows via a temp IndexedDB copy (ignores stale history)
 npm run eval:snapshot           # critic regression baseline (SNAPSHOT_MODEL=qwen3:8b … --validate-all)
 ```
 
